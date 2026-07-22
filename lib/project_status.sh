@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# =============================================================================
+# lib/project_status.sh — Opção 6: Ver Status dos Projetos
+# =============================================================================
+if [[ -n "${SM_PROJECT_STATUS_LOADED:-}" ]]; then
+    return 0 2>/dev/null || exit 0
+fi
+SM_PROJECT_STATUS_LOADED=1
+
+_status_service_state() {
+    local name="$1"
+    systemctl is-active "proj-${name}.service" 2>/dev/null || echo "inexistente"
+}
+
+_status_memory_mb() {
+    local name="$1" bytes
+    bytes="$(systemctl show -p MemoryCurrent --value "proj-${name}.service" 2>/dev/null)"
+    if [[ -z "$bytes" || "$bytes" == "[not set]" || "$bytes" == "18446744073709551615" ]]; then
+        echo "-"
+    else
+        echo "$(( bytes / 1024 / 1024 ))MB"
+    fi
+}
+
+_status_disk_usage() {
+    local name="$1"
+    du -sh "$(project_dir "$name")" 2>/dev/null | cut -f1
+}
+
+# _status_ssl_summary <projeto> <modo> <domínio>
+# NÃO usa `echo`/command-substitution para o resultado — escreve em
+# SM_LAST_SSL_SUMMARY e acumula avisos em SM_STATUS_SSL_WARNINGS. Isso é
+# proposital: se fosse chamada via "$(...)" rodaria numa subshell e qualquer
+# `array+=(...)` feito lá dentro se perderia ao voltar para o chamador.
+_status_ssl_summary() {
+    local name="$1" mode="$2" domain="$3" expiry days_left
+    SM_LAST_SSL_SUMMARY="sem SSL"
+
+    case "$mode" in
+        letsencrypt)
+            expiry="$(letsencrypt_expiry "$domain" 2>/dev/null)"
+            if [[ -z "$expiry" ]]; then
+                SM_LAST_SSL_SUMMARY="LE(?)"
+                return
+            fi
+            days_left=$(( ($(date -d "$expiry" +%s) - $(date +%s)) / 86400 ))
+            SM_LAST_SSL_SUMMARY="LE(${days_left}d)"
+            (( days_left <= 14 )) && SM_STATUS_SSL_WARNINGS+=("${name}: certificado Let's Encrypt expira em ${days_left} dia(s)")
+            ;;
+        selfsigned)
+            expiry="$(selfsigned_expiry "$name" 2>/dev/null)"
+            if [[ -z "$expiry" ]]; then
+                SM_LAST_SSL_SUMMARY="auto(?)"
+                return
+            fi
+            days_left=$(( ($(date -d "$expiry" +%s) - $(date +%s)) / 86400 ))
+            SM_LAST_SSL_SUMMARY="auto(${days_left}d)"
+            (( days_left <= 14 )) && SM_STATUS_SSL_WARNINGS+=("${name}: certificado autoassinado expira em ${days_left} dia(s)")
+            ;;
+        *)
+            SM_LAST_SSL_SUMMARY="sem SSL"
+            ;;
+    esac
+}
+
+show_status() {
+    print_header "STATUS DOS PROJETOS"
+
+    local projects
+    mapfile -t projects < <(list_projects)
+    if [[ ${#projects[@]} -eq 0 ]]; then
+        print_warn "Nenhum projeto cadastrado."
+        return 0
+    fi
+
+    SM_STATUS_SSL_WARNINGS=()
+
+    print_table_row "PROJETO" "DOMÍNIO" "PORTA" "STATUS" "MEM" "DISCO" "SSL"
+    print_table_row "-------" "-------" "-----" "------" "---" "-----" "---"
+
+    local name state mem disk ssl_info
+    for name in "${projects[@]}"; do
+        project_conf_all "$name"
+        state="$(_status_service_state "$name")"
+        mem="$(_status_memory_mb "$name")"
+        disk="$(_status_disk_usage "$name")"
+        _status_ssl_summary "$name" "${PC_SSL_MODE:-none}" "${PC_DOMAIN:-}"
+        ssl_info="$SM_LAST_SSL_SUMMARY"
+
+        print_table_row "$name" "${PC_DOMAIN:-?}" "${PC_PORT:-?}" "$state" "$mem" "${disk:--}" "$ssl_info"
+    done
+
+    if [[ ${#SM_STATUS_SSL_WARNINGS[@]} -gt 0 ]]; then
+        echo
+        print_warn "Certificados que vão expirar em breve:"
+        local w
+        for w in "${SM_STATUS_SSL_WARNINGS[@]}"; do
+            print_warn "  - $w"
+        done
+        print_dim "Use a opção 9 (Renovar SSL) para renovar."
+    fi
+
+    echo
+    print_step "Recursos do host"
+    check_disk_space / 0 || true
+    check_memory 0 || true
+}
