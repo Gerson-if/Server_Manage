@@ -154,3 +154,7 @@ regenera um certificado autoassinado.
 Recomendado: rode primeiro numa VPS de teste descartável antes de usar em
 produção. `scripts/lint.sh` roda uma checagem de sintaxe (e `shellcheck`, se
 instalado) em todos os módulos — vale rodar após qualquer alteração no código.
+
+## Licença
+
+Distribuído sob a licença MIT — veja o arquivo [LICENSE](LICENSE).
