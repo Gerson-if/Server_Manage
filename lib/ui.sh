@@ -23,18 +23,70 @@ if [[ -t 1 ]]; then
     C_BLUE=$'\033[34m'
     C_MAGENTA=$'\033[35m'
     C_CYAN=$'\033[36m'
+    C_WHITE_B=$'\033[97m'
 else
     C_RESET=""; C_BOLD=""; C_DIM=""; C_RED=""; C_GREEN=""
-    C_YELLOW=""; C_BLUE=""; C_MAGENTA=""; C_CYAN=""
+    C_YELLOW=""; C_BLUE=""; C_MAGENTA=""; C_CYAN=""; C_WHITE_B=""
 fi
 
+# --- Caracteres de desenho de caixa (com fallback ASCII) --------------------
+_ui_utf8_ok() {
+    local cm
+    cm="$(locale charmap 2>/dev/null || true)"
+    [[ "$cm" =~ ^[Uu][Tt][Ff]-?8$ ]] && return 0
+    [[ "${LC_ALL:-}${LANG:-}" == *UTF-8* || "${LC_ALL:-}${LANG:-}" == *utf8* ]] && return 0
+    return 1
+}
+if _ui_utf8_ok; then
+    C_BOX_H="═"; C_BOX_V="║"; C_BOX_TL="╔"; C_BOX_TR="╗"; C_BOX_BL="╚"; C_BOX_BR="╝"; C_BOX_T="┃"
+else
+    C_BOX_H="="; C_BOX_V="|"; C_BOX_TL="+"; C_BOX_TR="+"; C_BOX_BL="+"; C_BOX_BR="+"; C_BOX_T="|"
+fi
+
+# _repeat_char <caractere> <quantidade>: monta uma string repetindo o
+# caractere N vezes — usado para desenhar as bordas da caixa do cabeçalho.
+_repeat_char() {
+    local char="$1" count="$2" out
+    (( count <= 0 )) && { echo ""; return; }
+    printf -v out '%*s' "$count" ''
+    echo "${out// /$char}"
+}
+
 # --- Mensagens padronizadas -------------------------------------------------
+# print_header "<título>": desenha uma caixa centralizada. A largura se
+# ajusta ao título (com um mínimo de 41 colunas) para não quebrar em nomes
+# de tela mais longos.
 print_header() {
-    local title="$1"
+    local title="$1" width=41
+    local tlen=${#title}
+    (( tlen + 4 > width )) && width=$(( tlen + 4 ))
+
+    local pad_total=$(( width - tlen )) pad_left pad_right
+    pad_left=$(( pad_total / 2 ))
+    pad_right=$(( pad_total - pad_left ))
+
+    local border top mid
+    border="$(_repeat_char "$C_BOX_H" "$width")"
+    top="${C_BOX_TL}${border}${C_BOX_TR}"
+    mid="${C_BOX_V}$(printf '%*s' "$pad_left" '')${title}$(printf '%*s' "$pad_right" '')${C_BOX_V}"
+    local bottom="${C_BOX_BL}${border}${C_BOX_BR}"
+
     echo
-    echo "${C_CYAN}${C_BOLD}=========================================${C_RESET}"
-    printf '%s%s%*s%s\n' "${C_CYAN}${C_BOLD}" "        " 0 "" "${title}${C_RESET}"
-    echo "${C_CYAN}${C_BOLD}=========================================${C_RESET}"
+    echo "${C_CYAN}${C_BOLD}${top}${C_RESET}"
+    echo "${C_CYAN}${C_BOLD}${mid}${C_RESET}"
+    echo "${C_CYAN}${C_BOLD}${bottom}${C_RESET}"
+}
+
+# print_section "<título>": um separador leve para agrupar itens de menu
+# (ex.: "SERVIDOR", "PROJETOS", "MANUTENÇÃO") sem o peso visual de uma caixa.
+print_section() {
+    echo "${C_DIM}${C_BOX_T} ${C_BOLD}${C_WHITE_B}$1${C_RESET}"
+}
+
+# print_menu_item <opção> "<descrição>" — número destacado, alinhado.
+print_menu_item() {
+    printf '  %s%s%2s%s %s-%s %s\n' \
+        "$C_CYAN" "$C_BOLD" "$1" "$C_RESET" "$C_DIM" "$C_RESET" "$2"
 }
 
 print_ok()    { echo "${C_GREEN}✔ $*${C_RESET}"; }

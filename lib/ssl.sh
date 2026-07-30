@@ -49,19 +49,28 @@ letsencrypt_expiry() {
     openssl x509 -enddate -noout -in "$certfile" 2>/dev/null | cut -d= -f2
 }
 
-# generate_selfsigned_cert <projeto> <domain>: certificado válido por ~2 anos.
+# generate_selfsigned_cert <projeto> <domínio-ou-ip>: certificado válido por
+# ~2 anos. O subjectAltName é montado corretamente conforme o valor seja um
+# domínio (DNS:dominio,DNS:www.dominio) ou um IP puro (IP:x.x.x.x) — clientes
+# modernos (navegadores, curl) validam pelo SAN, não pelo CN.
 generate_selfsigned_cert() {
-    local name="$1" domain="$2" dir
+    local name="$1" target="$2" dir san
     dir="${SM_SELFSIGNED_DIR}/${name}"
     mkdir -p "$dir"
     chmod 700 "$dir"
+
+    if is_ip_address "$target"; then
+        san="subjectAltName=IP:${target}"
+    else
+        san="subjectAltName=DNS:${target},DNS:www.${target}"
+    fi
 
     openssl req -x509 -nodes -newkey rsa:2048 \
         -keyout "$(selfsigned_key_path "$name")" \
         -out "$(selfsigned_cert_path "$name")" \
         -days 825 \
-        -subj "/CN=${domain}" \
-        -addext "subjectAltName=DNS:${domain},DNS:www.${domain}" \
+        -subj "/CN=${target}" \
+        -addext "$san" \
         2>/dev/null
 }
 

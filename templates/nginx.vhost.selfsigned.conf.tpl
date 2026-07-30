@@ -5,14 +5,14 @@
 server {
     listen 80;
     listen [::]:80;
-    server_name ${DOMAIN} www.${DOMAIN};
+    server_name ${SERVER_NAMES};
     return 301 https://$host$request_uri;
 }
 
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
-    server_name ${DOMAIN} www.${DOMAIN};
+    server_name ${SERVER_NAMES};
 
     ssl_certificate     ${SSL_CERT};
     ssl_certificate_key ${SSL_KEY};

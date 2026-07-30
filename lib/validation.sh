@@ -48,19 +48,44 @@ validate_domain() {
     return 0
 }
 
-# check_domain_dns <domain>: compara o IP público do servidor com o que o
-# domínio resolve. Não bloqueia (DNS pode propagar depois) — só avisa.
-check_domain_dns() {
-    local domain="$1" server_ip domain_ip
+# --- Endereço IP -------------------------------------------------------------
+is_ip_address() {
+    local ip="$1" o
+    [[ "$ip" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    for o in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
+        (( o <= 255 )) || return 1
+    done
+    return 0
+}
 
-    server_ip="$(curl -fsS4 --max-time 5 https://ifconfig.me 2>/dev/null || true)"
-    if [[ -z "$server_ip" ]]; then
-        print_warn "Não foi possível determinar o IP público deste servidor para validar o DNS."
-        return 1
+validate_ip_address() {
+    is_ip_address "$1" && return 0
+    print_warn "Endereço IP inválido. Exemplo válido: 203.0.113.10"
+    return 1
+}
+
+# detect_server_ips: lista os IPv4 configurados nas interfaces desta
+# máquina (sem loopback) — é a forma confiável de saber quais IPs a VPS/VM
+# realmente tem, sem depender de nenhum serviço externo. Cobre o caso comum
+# de "IP adicional"/IP flutuante que provedores de VPS atribuem à própria
+# interface de rede (DigitalOcean, Hetzner, Vultr, etc.).
+detect_server_ips() {
+    if command_exists ip; then
+        ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | sort -u
+    elif command_exists hostname; then
+        hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | sort -u
     fi
+}
+
+# check_domain_dns <domain>: confere se o domínio resolve para algum dos IPs
+# configurados nesta máquina. Não bloqueia (DNS pode propagar depois, e IPs
+# NAT'eados/elastic IPs de alguns provedores não aparecem na interface local)
+# — só avisa.
+check_domain_dns() {
+    local domain="$1" domain_ip local_ips ip_list matched=""
 
     if command_exists dig; then
-        domain_ip="$(dig +short A "$domain" | tail -n1)"
+        domain_ip="$(dig +short A "$domain" 2>/dev/null | tail -n1)"
     else
         domain_ip="$(getent ahostsv4 "$domain" 2>/dev/null | awk '{print $1; exit}')"
     fi
@@ -70,12 +95,24 @@ check_domain_dns() {
         return 1
     fi
 
-    if [[ "$domain_ip" != "$server_ip" ]]; then
-        print_warn "O domínio '${domain}' aponta para ${domain_ip}, mas o IP deste servidor é ${server_ip}."
+    local_ips="$(detect_server_ips)"
+    if [[ -z "$local_ips" ]]; then
+        print_warn "Não foi possível detectar os IPs deste servidor para comparar — o domínio resolve para ${domain_ip}, confirme manualmente se é este servidor."
         return 1
     fi
 
-    print_ok "DNS de '${domain}' aponta corretamente para este servidor (${server_ip})."
+    ip_list="$(echo "$local_ips" | tr '\n' ' ')"
+    if echo "$local_ips" | grep -qx "$domain_ip"; then
+        matched="$domain_ip"
+    fi
+
+    if [[ -z "$matched" ]]; then
+        print_warn "O domínio '${domain}' aponta para ${domain_ip}, mas os IPs deste servidor são: ${ip_list}"
+        print_dim "Se você usa um IP flutuante/elastic IP configurado no painel do provedor, isso pode ser normal — confirme lá."
+        return 1
+    fi
+
+    print_ok "DNS de '${domain}' aponta corretamente para este servidor (${matched})."
     return 0
 }
 

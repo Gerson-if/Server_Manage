@@ -21,12 +21,66 @@ _add_abort() {
     return 1
 }
 
-# --- Etapa 1: perguntas mínimas ---------------------------------------------
-_add_ask_basic_info() {
-    ask_input NEW_NAME "Nome do projeto (ex.: minha-loja)" "" validate_project_name
+# _add_suggest_project_name <domínio-ou-ip>: sugere um nome de projeto para
+# o admin não precisar inventar um identificador do zero — ele pode sempre
+# editar o valor sugerido. Garante que não colida com um projeto existente.
+_add_suggest_project_name() {
+    local input="$1" slug base i
+    if is_ip_address "$input"; then
+        slug="app-$(echo "$input" | tr '.' '-')"
+    else
+        slug="$(echo "$input" | cut -d'.' -f1 | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-')"
+        [[ ${#slug} -lt 3 ]] && slug="app-${slug}"
+    fi
+    base="$slug"
+    i=2
+    while [[ -d "${SM_PROJECTS_DIR}/${slug}" ]]; do
+        slug="${base}-${i}"
+        i=$((i + 1))
+    done
+    echo "$slug"
+}
 
-    ask_input NEW_DOMAIN "Domínio (ex.: meusite.com.br)" "" validate_domain
-    check_domain_dns "$NEW_DOMAIN" || confirm_yes_no "Continuar mesmo com o aviso de DNS acima?" "S" || return 1
+# --- Etapa 1: perguntas mínimas ---------------------------------------------
+# Ordem pensada para reduzir decisões do admin: primeiro perguntamos ONDE o
+# projeto vai ser acessado (domínio ou IP da própria VPS/VM), e a partir
+# disso já sugerimos um nome de projeto pronto (editável). SSL Let's Encrypt
+# só aparece como opção quando faz sentido (não é possível emitir para um IP
+# puro, sem domínio).
+_add_ask_basic_info() {
+    local access_choice
+    select_from_menu access_choice "Como este projeto vai ser acessado?" \
+        "Por um domínio (ex.: meusite.com.br)" \
+        "Pelo IP desta VPS/VM (sem domínio — bom para testes)" \
+        || return 1
+
+    if [[ "$access_choice" == "Por um domínio (ex.: meusite.com.br)" ]]; then
+        NEW_ACCESS_MODE="domain"
+        ask_input NEW_DOMAIN "Domínio (ex.: meusite.com.br)" "" validate_domain
+        check_domain_dns "$NEW_DOMAIN" || confirm_yes_no "Continuar mesmo com o aviso de DNS acima?" "S" || return 1
+    else
+        NEW_ACCESS_MODE="ip"
+        local detected chosen ips_menu=()
+        detected="$(detect_server_ips)"
+        if [[ -n "$detected" ]]; then
+            while IFS= read -r ip; do ips_menu+=("$ip"); done <<< "$detected"
+            ips_menu+=("Outro (digitar manualmente)")
+            select_from_menu chosen "IPs detectados nesta VPS/VM" "${ips_menu[@]}" || return 1
+            if [[ "$chosen" == "Outro (digitar manualmente)" ]]; then
+                ask_input NEW_DOMAIN "Informe o IP (ex.: 203.0.113.10)" "" validate_ip_address
+            else
+                NEW_DOMAIN="$chosen"
+            fi
+        else
+            print_warn "Não consegui detectar IPs automaticamente nesta máquina."
+            ask_input NEW_DOMAIN "Informe o IP público desta VPS/VM (ex.: 203.0.113.10)" "" validate_ip_address
+        fi
+        print_info "SSL Let's Encrypt não é possível para IP puro — as opções abaixo serão autoassinado ou sem SSL."
+    fi
+
+    local suggested_name
+    suggested_name="$(_add_suggest_project_name "$NEW_DOMAIN")"
+    ask_input NEW_NAME "Nome do projeto" "$suggested_name" validate_project_name
 
     if confirm_yes_no "Utilizar Git para o código-fonte?" "S"; then
         NEW_USE_GIT="yes"
@@ -45,12 +99,14 @@ _add_ask_basic_info() {
         NEW_BRANCH=""
     fi
 
-    local suggested
-    suggested="$(suggest_free_port)"
-    ask_input NEW_PORT "Porta interna do Gunicorn" "$suggested" validate_port
+    local suggested_port
+    suggested_port="$(suggest_free_port)"
+    ask_input NEW_PORT "Porta interna do Gunicorn" "$suggested_port" validate_port
 
-    if ! select_from_menu NEW_SSL_MODE "Modo de SSL" "Let's Encrypt" "Autoassinado" "Sem SSL"; then
-        return 1
+    if [[ "$NEW_ACCESS_MODE" == "ip" ]]; then
+        select_from_menu NEW_SSL_MODE "Modo de SSL" "Autoassinado" "Sem SSL" || return 1
+    else
+        select_from_menu NEW_SSL_MODE "Modo de SSL" "Let's Encrypt" "Autoassinado" "Sem SSL" || return 1
     fi
     case "$NEW_SSL_MODE" in
         "Let's Encrypt")
@@ -66,7 +122,11 @@ _add_ask_basic_info() {
     echo
     print_step "Resumo"
     print_dim "Nome:      ${NEW_NAME}"
-    print_dim "Domínio:   ${NEW_DOMAIN}"
+    if [[ "$NEW_ACCESS_MODE" == "ip" ]]; then
+        print_dim "Acesso:    http://${NEW_DOMAIN}:${NEW_PORT} (via IP, sem domínio)"
+    else
+        print_dim "Domínio:   ${NEW_DOMAIN}"
+    fi
     print_dim "Git:       ${NEW_USE_GIT} ${NEW_REPO_URL:+(${NEW_REPO_URL} @ ${NEW_BRANCH})}"
     print_dim "Porta:     ${NEW_PORT}"
     print_dim "SSL:       ${NEW_SSL_MODE}"
@@ -279,16 +339,23 @@ _add_create_logrotate() {
 
 # --- Etapa 13: Nginx + SSL ------------------------------------------------------
 _add_create_nginx_and_ssl() {
-    local name="$1" app_dir log_dir
+    local name="$1" app_dir log_dir server_names
     app_dir="$(project_app_dir "$name")"
     log_dir="$(project_logs_dir "$name")"
 
+    # sem "www." no modo IP — não faz sentido para um IP puro
+    if [[ "$NEW_ACCESS_MODE" == "ip" ]]; then
+        server_names="$NEW_DOMAIN"
+    else
+        server_names="${NEW_DOMAIN} www.${NEW_DOMAIN}"
+    fi
+
     if [[ "$NEW_SSL_MODE" == "selfsigned" ]]; then
         add_step "Gerando certificado autoassinado" generate_selfsigned_cert "$name" "$NEW_DOMAIN" || return 1
-        generate_nginx_vhost "$name" selfsigned "$NEW_DOMAIN" "$NEW_PORT" "$app_dir" "$log_dir" \
+        generate_nginx_vhost "$name" selfsigned "$server_names" "$NEW_PORT" "$app_dir" "$log_dir" \
             "$(selfsigned_cert_path "$name")" "$(selfsigned_key_path "$name")"
     else
-        generate_nginx_vhost "$name" http "$NEW_DOMAIN" "$NEW_PORT" "$app_dir" "$log_dir"
+        generate_nginx_vhost "$name" "$NEW_SSL_MODE" "$server_names" "$NEW_PORT" "$app_dir" "$log_dir"
     fi
 
     enable_nginx_vhost "$name"
@@ -322,6 +389,7 @@ add_project() {
 
     # a partir daqui já existe estrutura em disco, então qualquer falha aciona rollback
     project_conf_set "$name" "PROJECT_NAME" "$name"
+    project_conf_set "$name" "ACCESS_MODE" "$NEW_ACCESS_MODE"
     project_conf_set "$name" "DOMAIN" "$NEW_DOMAIN"
     project_conf_set "$name" "PORT" "$NEW_PORT"
     project_conf_set "$name" "SSL_MODE" "$NEW_SSL_MODE"
@@ -379,12 +447,19 @@ add_project() {
     add_step "Configurando Nginx${NEW_SSL_MODE:+ e SSL}" _add_create_nginx_and_ssl "$name" \
         || print_warn "Houve um problema no Nginx/SSL — o projeto está no ar via systemd, mas revise o vhost manualmente."
 
+    local ssl_prefix="http"
+    [[ "$NEW_SSL_MODE" != "none" ]] && ssl_prefix="http(s)"
+
     echo
     print_ok "Projeto '${name}' criado com sucesso!"
-    print_dim "Domínio:        http(s)://${NEW_DOMAIN}"
+    if [[ "$NEW_ACCESS_MODE" == "ip" ]]; then
+        print_dim "Acesso:         ${ssl_prefix}://${NEW_DOMAIN} (via IP desta VPS/VM)"
+    else
+        print_dim "Domínio:        ${ssl_prefix}://${NEW_DOMAIN}"
+    fi
     print_dim "Porta interna:  127.0.0.1:${NEW_PORT}"
     print_dim "Banco:          ${NEW_DB_NAME} (usuário: ${NEW_DB_USER})"
     print_dim "Serviço:        systemctl status proj-${name}"
     print_warn "Senha do banco gerada e salva em $(project_env_file "$name") (chmod 600) — não será mostrada novamente."
-    log_action_user "OK" "Projeto '${name}' criado (domínio=${NEW_DOMAIN}, porta=${NEW_PORT}, ssl=${NEW_SSL_MODE})."
+    log_action_user "OK" "Projeto '${name}' criado (acesso=${NEW_ACCESS_MODE}:${NEW_DOMAIN}, porta=${NEW_PORT}, ssl=${NEW_SSL_MODE})."
 }

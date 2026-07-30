@@ -33,31 +33,44 @@ O `install.sh` é opcional — também funciona rodar direto da pasta com
 
 ## Uso
 
-Rode `sudo server-manager` e siga o menu:
+Rode `sudo server-manager` e siga o menu (o cabeçalho mostra a versão
+instalada, se o servidor já foi configurado e quantos projetos existem):
 
 ```
-=========================================
-        SERVER MANAGER
-=========================================
+╔═════════════════════════════════════════╗
+║             SERVER MANAGER              ║
+╚═════════════════════════════════════════╝
+v1.1.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
 
-1 - Configurar Servidor      (rodar uma única vez)
-2 - Adicionar Projeto
-3 - Atualizar Projeto
-4 - Remover Projeto
-5 - Reiniciar Projeto
-6 - Ver Status dos Projetos
-7 - Backup de Projeto
-8 - Restaurar Backup
-9 - Renovar SSL
-0 - Sair
+┃ SERVIDOR
+   1 - Configurar Servidor
+  10 - Atualizar o Server Manager
+
+┃ PROJETOS
+   2 - Adicionar Projeto
+   3 - Atualizar Projeto
+   4 - Remover Projeto
+   5 - Reiniciar Projeto
+   6 - Ver Status dos Projetos
+
+┃ MANUTENÇÃO
+   7 - Backup de Projeto
+   8 - Restaurar Backup
+   9 - Renovar SSL
+
+   0 - Sair
 ```
+
+(Em terminais sem suporte a UTF-8 o menu cai automaticamente para bordas em ASCII.)
 
 Rode a opção **1** primeiro (uma única vez por servidor). Depois disso, use a
-opção **2** para cada novo projeto. As perguntas feitas são só o essencial —
-nome, domínio, Git (sim/não), porta e modo de SSL. Todo o resto (venv,
-instalação de dependências, build de front-end, banco de dados, migrations,
-Nginx, systemd, SSL) é resolvido automaticamente, com detecção baseada no que
-existir no repositório do projeto:
+opção **2** para cada novo projeto. As perguntas feitas são só o essencial e
+em uma ordem pensada pra exigir o mínimo de decisões: primeiro como o
+projeto vai ser acessado (domínio ou IP), depois o nome do projeto já vem
+sugerido automaticamente (editável), Git (sim/não), porta e modo de SSL.
+Todo o resto (venv, instalação de dependências, build de front-end, banco de
+dados, migrations, Nginx, systemd, SSL) é resolvido automaticamente, com
+detecção baseada no que existir no repositório do projeto:
 
 | Se existir...          | O que acontece automaticamente          |
 |-------------------------|------------------------------------------|
@@ -71,6 +84,24 @@ existir no repositório do projeto:
 Se nada disso existir (projeto sem Git), uma app Flask mínima é gerada em
 `app/` só para validar que Nginx/Gunicorn/SSL estão funcionando — substitua
 pelo código real depois.
+
+### Domínio ou IP — apontamento correto automaticamente
+
+Ao adicionar um projeto, a primeira pergunta é **como ele vai ser acessado**:
+
+- **Por um domínio**: o script confere se o domínio já resolve para algum
+  dos IPs configurados nesta VPS/VM (detectados diretamente das interfaces
+  de rede, sem depender de nenhum serviço externo) — inclusive **IPs
+  adicionais/flutuantes** que o provedor tenha atribuído à máquina. Se o
+  domínio ainda apontar para outro lugar, o script avisa antes de emitir SSL.
+- **Pelo IP da VPS/VM**: útil para testes ou quando ainda não há domínio. O
+  script lista os IPs detectados nesta máquina para escolher (ou permite
+  digitar um manualmente, para o caso de IP elástico/NAT que não aparece na
+  interface local). Nesse modo, Let's Encrypt não é oferecido (não é possível
+  emitir certificado público para um IP puro) — só autoassinado ou sem SSL.
+
+Isso evita o erro comum de configurar o Nginx/SSL apontando para o IP
+errado quando o servidor tem mais de um endereço.
 
 ## O que fica instalado na VPS
 
@@ -136,6 +167,24 @@ Três modos, escolhidos ao adicionar o projeto:
 A opção **9 - Renovar SSL** renova todos os certificados Let's Encrypt de
 uma vez (`certbot renew`), força a renovação de um domínio específico, ou
 regenera um certificado autoassinado.
+
+## Atualizando o próprio Server Manager
+
+A opção **10 - Atualizar o Server Manager** verifica se há uma versão mais
+nova no GitHub e, se houver, mostra a lista de novidades e aplica a
+atualização com um clique — sem afetar em nada os projetos já hospedados
+(eles vivem em `/srv/projects`, uma pasta totalmente separada da instalação
+do server-manager).
+
+- Se a instalação foi feita via `git clone`, a atualização é imediata.
+- Se foi feita a partir de um `.tar.gz` (sem Git), a primeira vez que você
+  usar a opção 10 ela oferece "adotar" o Git automaticamente, para as
+  próximas atualizações ficarem tão simples quanto essa.
+- Antes de aplicar, o script sempre confirma com você e avisa que qualquer
+  alteração manual feita nos arquivos do server-manager será substituída.
+- Depois de baixar uma atualização, o script roda uma checagem de sintaxe
+  antes de confirmar — se algo vier quebrado do repositório, a atualização é
+  revertida automaticamente e nada é aplicado.
 
 ## Segurança e confiabilidade
 

@@ -13,29 +13,32 @@ SM_NGINX_ENABLED_DIR="/etc/nginx/sites-enabled"
 nginx_vhost_available_path() { echo "${SM_NGINX_AVAILABLE_DIR}/$1.conf"; }
 nginx_vhost_enabled_path()   { echo "${SM_NGINX_ENABLED_DIR}/$1.conf"; }
 
-# generate_nginx_vhost <projeto> <ssl_mode> <domain> <port> <app_dir> <log_dir> [ssl_cert] [ssl_key]
+# generate_nginx_vhost <projeto> <ssl_mode> <server_names> <port> <app_dir> <log_dir> [ssl_cert] [ssl_key]
 # ssl_mode: letsencrypt | selfsigned | none
+# <server_names> é a string pronta para a diretiva `server_name` do Nginx —
+# "dominio.com www.dominio.com" no modo domínio, ou só o IP no modo IP (sem
+# "www.", já que não faz sentido para um IP puro).
 # Para letsencrypt/none usamos o template HTTP simples (o Certbot reescreve o
 # arquivo para adicionar HTTPS na primeira emissão). Para selfsigned, geramos
 # já com os dois server blocks (80 -> redirect, 443 com o certificado).
 generate_nginx_vhost() {
-    local name="$1" ssl_mode="$2" domain="$3" port="$4" app_dir="$5" log_dir="$6"
+    local name="$1" ssl_mode="$2" server_names="$3" port="$4" app_dir="$5" log_dir="$6"
     local ssl_cert="${7:-}" ssl_key="${8:-}"
     local dest
     dest="$(nginx_vhost_available_path "$name")"
 
-    export PROJECT_NAME="$name" DOMAIN="$domain" PORT="$port" APP_DIR="$app_dir" LOG_DIR="$log_dir"
+    export PROJECT_NAME="$name" SERVER_NAMES="$server_names" PORT="$port" APP_DIR="$app_dir" LOG_DIR="$log_dir"
     export SSL_CERT="$ssl_cert" SSL_KEY="$ssl_key"
 
     # shellcheck disable=SC2016  # aspas simples são propositais: lista de nomes p/ envsubst restrito
     case "$ssl_mode" in
         selfsigned)
             render_template "${SM_ROOT_DIR}/templates/nginx.vhost.selfsigned.conf.tpl" "$dest" \
-                '$PROJECT_NAME $DOMAIN $PORT $APP_DIR $LOG_DIR $SSL_CERT $SSL_KEY'
+                '$PROJECT_NAME $SERVER_NAMES $PORT $APP_DIR $LOG_DIR $SSL_CERT $SSL_KEY'
             ;;
         *)
             render_template "${SM_ROOT_DIR}/templates/nginx.vhost.http.conf.tpl" "$dest" \
-                '$PROJECT_NAME $DOMAIN $PORT $APP_DIR $LOG_DIR'
+                '$PROJECT_NAME $SERVER_NAMES $PORT $APP_DIR $LOG_DIR'
             ;;
     esac
 }

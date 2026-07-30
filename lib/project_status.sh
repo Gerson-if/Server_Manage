@@ -75,7 +75,7 @@ show_status() {
 
     SM_STATUS_SSL_WARNINGS=()
 
-    print_table_row "PROJETO" "DOMÍNIO" "PORTA" "STATUS" "MEM" "DISCO" "SSL"
+    print_table_row "PROJETO" "DOMÍNIO/IP" "PORTA" "STATUS" "MEM" "DISCO" "SSL"
     print_table_row "-------" "-------" "-----" "------" "---" "-----" "---"
 
     local name state mem disk ssl_info
