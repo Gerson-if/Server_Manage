@@ -107,7 +107,8 @@ print_dim()   { echo "${C_DIM}$*${C_RESET}"; }
 
 press_enter() {
     echo
-    read -r -p "Pressione Enter para continuar..." _ || _handle_input_eof
+    printf '%s' "Pressione Enter para continuar..."
+    read -r _ || _handle_input_eof
 }
 
 # _handle_input_eof: chamada quando `read` encontra EOF no stdin (Ctrl+D,
@@ -150,7 +151,7 @@ _handle_input_eof() {
 # chamador jamais escolheria — bug real encontrado e corrigido nesta versão.
 #
 # Padrão de exibição: a PERGUNTA sempre vai numa linha própria (via `echo`,
-# antes do `read`), e o `read -p` em si usa uma frase curta e sempre igual
+# antes do `read`), e a dica de resposta usa uma frase curta e sempre igual
 # ("Digite e pressione Enter..."). Isso é proposital — se a pergunta e a
 # resposta digitada ficarem na MESMA linha (como um `read -p "Nome do
 # projeto: "` faria), terminais/clientes SSH que quebram linha de forma
@@ -158,6 +159,13 @@ _handle_input_eof() {
 # fazendo a tela parecer "esperando algo sem dizer o quê". Com a pergunta
 # numa linha separada, ela fica sempre visível, não importa como o typed
 # input aparece depois.
+#
+# IMPORTANTE: usamos `printf` (não `read -p`) para mostrar a dica de
+# resposta. O bash só exibe o prompt de `read -p` quando considera o stdin
+# "interativo" — em alguns clientes SSH/terminais de celular isso falha
+# silenciosamente e a dica some por completo, deixando a tela parecendo
+# travada esperando uma entrada sem dizer qual (bug real observado em
+# produção). `printf` sempre escreve, não importa o terminal.
 ask_input() {
     local __var="$1" prompt="$2" default="${3:-}" validator="${4:-}"
     local __ai_value
@@ -167,7 +175,8 @@ ask_input() {
         else
             echo "${C_BOLD}${prompt}${C_RESET}"
         fi
-        read -r -p "${C_DIM}Digite e pressione Enter (0 cancela): ${C_RESET}" __ai_value || _handle_input_eof
+        printf '%s' "${C_DIM}Digite e pressione Enter (0 cancela): ${C_RESET}"
+        read -r __ai_value || _handle_input_eof
         [[ -z "$__ai_value" && -n "$default" ]] && __ai_value="$default"
 
         if [[ "$__ai_value" == "0" ]]; then
@@ -200,7 +209,8 @@ ask_secret() {
     local __var="$1" prompt="$2"
     local __as_value
     echo "${C_BOLD}${prompt}${C_RESET}"
-    read -r -s -p "${C_DIM}Digite e pressione Enter (0 cancela): ${C_RESET}" __as_value || _handle_input_eof
+    printf '%s' "${C_DIM}Digite e pressione Enter (0 cancela): ${C_RESET}"
+    read -r -s __as_value || _handle_input_eof
     echo
     if [[ "$__as_value" == "0" ]]; then
         print_warn "Operação cancelada — voltando ao menu."
@@ -219,7 +229,8 @@ confirm_yes_no() {
         hint="s/N"
     fi
     echo "${C_BOLD}${prompt}${C_RESET}"
-    read -r -p "${C_DIM}Digite ${hint} e pressione Enter: ${C_RESET}" answer || _handle_input_eof
+    printf '%s' "${C_DIM}Digite ${hint} e pressione Enter: ${C_RESET}"
+    read -r answer || _handle_input_eof
     answer="${answer:-$default}"
     case "$answer" in
         [Ss]|[Ss][Ii][Mm]|[Yy]|[Yy][Ee][Ss]) return 0 ;;
@@ -233,7 +244,8 @@ confirm_destructive() {
     local expected="$1" prompt="$2" typed
     print_warn "Esta ação é destrutiva e não pode ser desfeita."
     echo "${C_BOLD}${prompt}${C_RESET}"
-    read -r -p "${C_DIM}Digite \"${expected}\" e pressione Enter para confirmar: ${C_RESET}" typed || _handle_input_eof
+    printf '%s' "${C_DIM}Digite \"${expected}\" e pressione Enter para confirmar: ${C_RESET}"
+    read -r typed || _handle_input_eof
     [[ "$typed" == "$expected" ]]
 }
 
@@ -256,7 +268,8 @@ select_from_menu() {
     printf '  0) Cancelar\n'
     local __sfm_choice
     while true; do
-        read -r -p "${C_DIM}Digite o número e pressione Enter: ${C_RESET}" __sfm_choice || _handle_input_eof
+        printf '%s' "${C_DIM}Digite o número e pressione Enter: ${C_RESET}"
+        read -r __sfm_choice || _handle_input_eof
         if [[ "$__sfm_choice" == "0" ]]; then
             return 1
         elif [[ "$__sfm_choice" =~ ^[0-9]+$ ]] && (( __sfm_choice >= 1 && __sfm_choice <= ${#__sfm_opts[@]} )); then

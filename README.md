@@ -45,7 +45,7 @@ ações de fato:
 ╔═════════════════════════════════════════╗
 ║             SERVER MANAGER              ║
 ╚═════════════════════════════════════════╝
-v1.5.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
+v1.6.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
 
 Menu principal
   1) Servidor
@@ -86,7 +86,33 @@ Nome do projeto [padrão: digitalpromo]
 Digite e pressione Enter (0 cancela):
 ```
 
+Esse aviso ("Digite e pressione Enter...") agora é sempre exibido, em
+qualquer terminal/cliente SSH — antes, em alguns terminais o texto do aviso
+podia ficar invisível (a pergunta aparecia, mas não o "o que fazer agora"),
+dando a impressão de que o script tinha travado esperando algo sem dizer o
+quê. Isso foi corrigido trocando a forma como o aviso é exibido internamente,
+e foi confirmado testando em um terminal real que reproduzia o problema.
+
 (Em terminais sem suporte a UTF-8 o menu cai automaticamente para bordas em ASCII.)
+
+### Cancelar no meio da criação de um projeto (Ctrl+C)
+
+Se você apertar **Ctrl+C** no meio de "Adicionar Projeto" — por exemplo,
+durante a instalação do ambiente Python, achando que está travado ou
+demorando demais — o script agora percebe a interrupção e desfaz
+automaticamente tudo o que já tinha sido criado até aquele momento (usuário
+Linux, pasta do projeto, banco de dados, o que já existisse), em vez de
+deixar um projeto pela metade no servidor. Uma mensagem confirma o que foi
+desfeito antes de voltar ao menu.
+
+Prefira sempre cancelar pela própria pergunta (digitando **0** e Enter)
+quando possível — é mais previsível. O Ctrl+C agora é só uma rede de
+segurança para quando isso não é possível (ex.: no meio de uma etapa que já
+está rodando, como a instalação de dependências).
+
+Etapas mais demoradas (instalação do ambiente Python, `npm install`) agora
+avisam antecipadamente que podem levar alguns segundos a minutos dependendo
+do tamanho do projeto e da velocidade da rede, para não parecer que travou.
 
 Rode **Servidor → Configurar Servidor** primeiro (uma única vez por
 servidor). Depois disso, use **Projetos → Adicionar Projeto** para cada novo

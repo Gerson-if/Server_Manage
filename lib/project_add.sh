@@ -14,11 +14,65 @@ SM_PROJECT_ADD_LOADED=1
 
 _add_abort() {
     local name="$1" reason="$2"
+    # Desarma o trap de Ctrl+C (_add_sigint_cleanup) — este ponto já é, ele
+    # mesmo, o cleanup; sem isso o trap ficaria armado até o fim do
+    # processo e um Ctrl+C mais tarde, já fora do "Adicionar Projeto",
+    # tentaria remover um projeto que nem existe mais (ou outro, errado).
+    trap - INT
     print_err "Não foi possível concluir a criação do projeto '${name}': ${reason}"
     print_warn "Revertendo o que já havia sido criado..."
     remove_project_resources "$name" --silent
     log_action_user "ERROR" "Criação do projeto '${name}' abortada: ${reason}"
     return 1
+}
+
+# _add_sigint_cleanup: se o admin apertar Ctrl+C no meio da criação (ex.:
+# achando que o passo de instalar dependências travou, quando só está
+# demorando), sem isso o projeto ficaria pela metade no disco — usuário
+# Linux, diretórios e talvez banco criados, mas sem systemd/Nginx, e sem
+# nenhuma limpeza automática. Instalado logo depois que os primeiros
+# recursos reais passam a existir (ver add_project), e desarmado em
+# _add_abort/no fim de add_project.
+# _kill_descendants <pid> <sinal>: mata recursivamente TODOS os processos
+# descendentes de <pid> (filhos, netos, bisnetos...), do mais profundo para
+# o mais raso — nunca inclui o próprio <pid>. `pkill -P` sozinho só alcança
+# filhos DIRETOS; como spinner_run roda cada etapa em background dentro de
+# uma subshell (`"$@" >log 2>&1 &`), um comando como "pip install" acaba
+# sendo NETO do processo principal, não filho — por isso a recursão aqui é
+# necessária (bug real observado em teste: sem ela, o pip continuava vivo e
+# escrevendo arquivos novos DEPOIS do rm -rf da limpeza).
+_kill_descendants() {
+    local parent="$1" sig="$2" child
+    for child in $(pgrep -P "$parent" 2>/dev/null); do
+        _kill_descendants "$child" "$sig"
+        kill "-${sig}" "$child" 2>/dev/null || true
+    done
+}
+
+_add_sigint_cleanup() {
+    local name="$1"
+    # Ignora novos SIGINT a partir daqui — do contrário, o SIGINT que
+    # nós mesmos vamos propagar para os processos filhos abaixo poderia
+    # nos alcançar de volta e reentrar neste mesmo handler.
+    trap '' INT
+    echo
+    print_warn "Interrompido (Ctrl+C) — desfazendo o que já havia sido criado para '${name}' antes de sair..."
+
+    # Se o Ctrl+C chegou bem no meio de um passo em segundo plano (pip
+    # install, npm install, git clone via spinner_run), aquele processo
+    # pode continuar escrevendo no diretório do projeto por um instante.
+    # Sem isso, o rm -rf feito por remove_project_resources poderia rodar
+    # ANTES dele morrer, e arquivos reapareceriam depois da "limpeza".
+    # Damos um instante para sair sozinho (INT) e depois forçamos (KILL)
+    # qualquer sobra — sempre preservando o processo atual ($$).
+    _kill_descendants "$$" INT
+    sleep 1
+    _kill_descendants "$$" KILL
+
+    remove_project_resources "$name" --silent
+    log_action_user "ERROR" "Criação do projeto '${name}' interrompida pelo usuário (Ctrl+C)."
+    command -v release_lock >/dev/null 2>&1 && release_lock
+    exit 130
 }
 
 # _add_suggest_project_name <domínio-ou-ip>: sugere um nome de projeto para
@@ -247,6 +301,8 @@ _add_handle_node() {
     local app_dir="$1"
     [[ -f "${app_dir}/package.json" ]] || { print_dim "package.json não encontrado — pulando Node/npm."; return 0; }
 
+    print_dim "Este projeto tem package.json — instalando Node.js/dependências de front-end. Pode levar alguns minutos; não interrompa."
+
     if ! command_exists node || ! command_exists npm; then
         add_step "Instalando Node.js (NodeSource)" bash -c \
             'curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y nodejs' \
@@ -423,6 +479,13 @@ add_project() {
 
     local name="$NEW_NAME"
 
+    # A partir daqui já vamos criar recursos reais no sistema — se o admin
+    # apertar Ctrl+C a partir deste ponto (ex.: achando que um passo demorado
+    # travou), desfazemos tudo automaticamente em vez de deixar o projeto
+    # pela metade. Desarmado em _add_abort (falha normal) e no fim desta
+    # função (sucesso).
+    trap '_add_sigint_cleanup "$name"' INT
+
     add_step "Criando usuário de sistema dedicado (proj_${name})" _add_create_linux_user "proj_${name}" \
         || { _add_abort "$name" "não foi possível criar o usuário de sistema"; return 1; }
 
@@ -447,6 +510,7 @@ add_project() {
     add_step "Obtendo código-fonte" _add_fetch_app_code "$name" \
         || { _add_abort "$name" "não foi possível obter o código-fonte"; return 1; }
 
+    print_dim "Instalando o ambiente Python e as dependências do projeto — isso pode levar de alguns segundos a alguns minutos dependendo do tamanho do projeto e da velocidade da rede. Não precisa interromper; o spinner girando é normal enquanto isso roda."
     add_step "Criando virtualenv e instalando Gunicorn" _add_setup_venv "$name" \
         || { _add_abort "$name" "falha ao criar o virtualenv"; return 1; }
 
@@ -490,6 +554,11 @@ add_project() {
 
     add_step "Configurando Nginx${NEW_SSL_MODE:+ e SSL}" _add_create_nginx_and_ssl "$name" \
         || print_warn "Houve um problema no Nginx/SSL — o projeto está no ar via systemd, mas revise o vhost manualmente."
+
+    # Projeto criado com sucesso — desarma o trap de Ctrl+C (ver instalação
+    # dele mais acima); a partir daqui um Ctrl+C deve ter o comportamento
+    # padrão (sair), não tentar "desfazer" um projeto que já está pronto.
+    trap - INT
 
     local ssl_prefix="http"
     [[ "$NEW_SSL_MODE" != "none" ]] && ssl_prefix="http(s)"
