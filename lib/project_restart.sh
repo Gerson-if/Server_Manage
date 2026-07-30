@@ -20,6 +20,13 @@ restart_project() {
     local name
     select_from_menu name "Escolha o projeto a reiniciar" "${projects[@]}" || return 0
 
+    project_conf_all "$name"
+    if [[ "${PC_OWN_INSTALLER:-no}" == "yes" ]]; then
+        print_warn "O projeto '${name}' usa instalador/deploy próprio — o server-manager não criou nenhum serviço systemd para ele."
+        print_dim "Use o comando de reinício do próprio projeto (ex.: dentro de $(project_app_dir "$name"), algo como 'sudo systemctl restart <serviço-do-projeto>' ou o script de deploy dele)."
+        return 0
+    fi
+
     add_step "Reiniciando proj-${name}" systemctl restart "proj-${name}.service"
     sleep 1
 

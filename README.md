@@ -45,7 +45,7 @@ ações de fato:
 ╔═════════════════════════════════════════╗
 ║             SERVER MANAGER              ║
 ╚═════════════════════════════════════════╝
-v1.6.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
+v1.7.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
 
 Menu principal
   1) Servidor
@@ -134,25 +134,51 @@ De onde vem o código do seu projeto?
 ```
 
 - **Opção 1**: cole o link do SEU repositório (o do seu projeto de
-  preferência) e a branch — o script clona, instala as dependências e
-  configura tudo sozinho, com detecção baseada no que existir no
-  repositório:
+  preferência) e a branch. Logo em seguida o script pergunta se **esse
+  projeto já tem seu próprio instalador/deploy** (comum em projetos que já
+  têm uma pasta `deploy/` com `install.sh`/`update.sh` próprios, que
+  configuram sozinhos venv, banco, systemd, Nginx e SSL):
 
-  | Se existir...          | O que acontece automaticamente          |
-  |-------------------------|------------------------------------------|
-  | `requirements.txt`      | `pip install -r requirements.txt`         |
-  | `package.json`           | Node.js é instalado se preciso, `npm install`, e `npm run build` se houver esse script |
-  | `migrations/`           | `flask db upgrade`                        |
-  | `.env.example`           | copiado para `.env` (se ainda não existir)|
-  | `gunicorn.conf.py`       | usado no lugar do gerado automaticamente  |
-  | `wsgi.py` / `app.py`     | detectado como ponto de entrada do Gunicorn |
+  - **Sim, tem instalador próprio** (padrão, recomendado quando for o caso):
+    o server-manager só cria o usuário Linux e a pasta do projeto e clona o
+    código ali dentro — **e para por aí**. Nenhum venv, banco de dados,
+    systemd, Nginx ou SSL é configurado automaticamente, justamente para não
+    competir com o que o instalador do próprio projeto vai fazer sozinho (é
+    exatamente isso que causava sites "pela metade" antes: o server-manager
+    configurava um Nginx/systemd, e o instalador do projeto configurava
+    OUTRO Nginx/systemd para o mesmo domínio, e os dois brigavam). Depois de
+    criada a pasta, é só entrar nela (como o usuário dedicado do projeto) e
+    rodar o instalador do próprio projeto normalmente.
+  - **Não, quero que o server-manager configure tudo**: mantém o
+    comportamento completo de sempre — instala dependências e configura
+    tudo sozinho, com detecção baseada no que existir no repositório:
 
-- **Opção 2**: uma app Flask mínima é gerada na pasta do projeto só para
-  validar que Nginx/Gunicorn/SSL estão funcionando. Depois, é só enviar
-  seus próprios arquivos para essa mesma pasta (por SFTP/SCP) e rodar
-  **Projetos → Reiniciar Projeto** — o caminho exato da pasta é mostrado ao
-  final da criação e sempre que você quiser em **Projetos → Ver Status dos
-  Projetos → "ver detalhes de um projeto"**.
+    | Se existir...          | O que acontece automaticamente          |
+    |-------------------------|------------------------------------------|
+    | `requirements.txt`      | `pip install -r requirements.txt`         |
+    | `package.json`           | Node.js é instalado se preciso, `npm install`, e `npm run build` se houver esse script |
+    | `migrations/`           | `flask db upgrade`                        |
+    | `.env.example`           | copiado para `.env` (se ainda não existir)|
+    | `gunicorn.conf.py`       | usado no lugar do gerado automaticamente  |
+    | `wsgi.py` / `app.py`     | detectado como ponto de entrada do Gunicorn |
+
+  Quando o projeto usa instalador próprio, **Atualizar Projeto** e
+  **Reiniciar Projeto** avisam disso e não tentam mexer num serviço systemd
+  que o server-manager nunca criou — use as ferramentas do próprio projeto
+  (`update.sh`, `restart` do serviço dele, etc.) para isso. **Remover
+  Projeto** também só desfaz o que o server-manager criou (usuário Linux e a
+  pasta em `/srv/projects`); se o instalador do projeto criou algo fora
+  dali, use o desinstalador dele para limpar aquilo.
+
+- **Opção 2** (app de exemplo): uma app Flask mínima é gerada na pasta do
+  projeto só para validar que Nginx/Gunicorn/SSL estão funcionando — nesse
+  caso o server-manager sempre configura tudo automaticamente (venv,
+  banco, systemd, Nginx, SSL), já que é um projeto gerado por ele mesmo,
+  sem instalador próprio. Depois, é só enviar seus próprios arquivos para
+  essa mesma pasta (por SFTP/SCP) e rodar **Projetos → Reiniciar Projeto**
+  — o caminho exato da pasta é mostrado ao final da criação e sempre que
+  você quiser em **Projetos → Ver Status dos Projetos → "ver detalhes de um
+  projeto"**.
 
 ### Onde fica cada projeto
 

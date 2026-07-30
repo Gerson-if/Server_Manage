@@ -77,6 +77,20 @@ update_project() {
     app_dir="$(project_app_dir "$name")"
     linux_user="${PC_LINUX_USER:-proj_${name}}"
 
+    if [[ "${PC_OWN_INSTALLER:-no}" == "yes" ]]; then
+        print_warn "O projeto '${name}' usa instalador/deploy próprio — o server-manager não gerencia venv/banco/serviço dele."
+        if [[ "${PC_USE_GIT:-no}" == "yes" ]] && confirm_yes_no "Ainda assim, rodar 'git pull' em ${app_dir} agora?" "S"; then
+            add_step "Atualizando código-fonte (git pull)" _update_git_pull "$name" \
+                || { print_err "Atualização abortada."; return 1; }
+            chown -R "${linux_user}:${linux_user}" "$(project_dir "$name")"
+            print_ok "Código atualizado. Rode agora o atualizador do próprio projeto (ex.: deploy/scripts/update.sh) para aplicar as mudanças."
+        else
+            print_dim "Nada foi feito — use o atualizador do próprio projeto para aplicar mudanças."
+        fi
+        log_action_user "OK" "Projeto '${name}' (instalador próprio): git pull manual verificado."
+        return 0
+    fi
+
     print_step "Backup automático de segurança antes da atualização"
     backup_project_by_name "$name" "pre_update" 3
 

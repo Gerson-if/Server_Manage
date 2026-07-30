@@ -171,6 +171,7 @@ _add_ask_basic_info() {
         "Deixar uma app de exemplo por enquanto (envio meus arquivos depois)" \
         || return 1
 
+    NEW_OWN_INSTALLER="no"
     if [[ "$source_choice" == "Baixar e instalar direto de um repositório Git (GitHub, GitLab, Bitbucket...)" ]]; then
         NEW_USE_GIT="yes"
         print_info "Se o repositório for privado, configure o acesso ANTES de continuar (chave SSH sem senha já autorizada neste servidor, ou um token de acesso embutido na própria URL https). O assistente não consegue pedir usuário/senha no meio do processo — se precisar de credencial, a etapa vai falhar rápido com uma mensagem clara, em vez de ficar travada."
@@ -183,6 +184,13 @@ _add_ask_basic_info() {
             print_warn "Não foi possível confirmar acesso ao repositório agora (pode ser privado sem credencial configurada, não existir, ou a checagem expirou em 15s)."
             confirm_yes_no "Continuar mesmo assim?" "S" || return 1
         fi
+
+        echo
+        print_info "Muitos projetos já vêm com seu próprio processo completo de instalação (um script de deploy que configura sozinho venv, banco de dados, systemd, Nginx e SSL — normalmente numa pasta deploy/ com install.sh/update.sh próprios)."
+        if confirm_yes_no "Este projeto já tem instalador/deploy próprio (você vai rodá-lo por conta depois de clonado)?" "S"; then
+            NEW_OWN_INSTALLER="yes"
+            print_dim "Ok — o server-manager só vai criar o usuário Linux, a pasta do projeto e clonar o código. Nada de venv, banco, systemd, Nginx ou SSL automáticos, para não conflitar com o instalador do próprio projeto."
+        fi
     else
         NEW_USE_GIT="no"
         NEW_REPO_URL=""
@@ -190,39 +198,48 @@ _add_ask_basic_info() {
         print_dim "Ok — vou colocar uma app Flask de exemplo em $(project_app_dir "$NEW_NAME") para você substituir depois pelo seu código (por SSH/SFTP, ou rodando 'Atualizar Projeto' se apontar um Git mais tarde)."
     fi
 
-    local suggested_port
-    suggested_port="$(suggest_free_port)"
-    ask_input NEW_PORT "Porta interna do Gunicorn" "$suggested_port" validate_port || return 1
-
-    if [[ "$NEW_ACCESS_MODE" == "ip" ]]; then
-        select_from_menu NEW_SSL_MODE "Modo de SSL" "Autoassinado" "Sem SSL" || return 1
+    if [[ "$NEW_OWN_INSTALLER" == "yes" ]]; then
+        NEW_PORT=""
+        NEW_SSL_MODE="externo"
     else
-        select_from_menu NEW_SSL_MODE "Modo de SSL" "Let's Encrypt" "Autoassinado" "Sem SSL" || return 1
+        local suggested_port
+        suggested_port="$(suggest_free_port)"
+        ask_input NEW_PORT "Porta interna do Gunicorn" "$suggested_port" validate_port || return 1
+
+        if [[ "$NEW_ACCESS_MODE" == "ip" ]]; then
+            select_from_menu NEW_SSL_MODE "Modo de SSL" "Autoassinado" "Sem SSL" || return 1
+        else
+            select_from_menu NEW_SSL_MODE "Modo de SSL" "Let's Encrypt" "Autoassinado" "Sem SSL" || return 1
+        fi
+        case "$NEW_SSL_MODE" in
+            "Let's Encrypt")
+                NEW_SSL_MODE="letsencrypt"
+                ask_input NEW_SSL_EMAIL "E-mail para o Let's Encrypt" "pular" || return 1
+                [[ "$NEW_SSL_EMAIL" == "pular" ]] && NEW_SSL_EMAIL=""
+                print_info "Lembrete: o DNS de '${NEW_DOMAIN}' precisa apontar para este servidor para a emissão funcionar (já checamos isso acima)."
+                ;;
+            "Autoassinado") NEW_SSL_MODE="selfsigned" ;;
+            "Sem SSL")      NEW_SSL_MODE="none" ;;
+        esac
     fi
-    case "$NEW_SSL_MODE" in
-        "Let's Encrypt")
-            NEW_SSL_MODE="letsencrypt"
-            ask_input NEW_SSL_EMAIL "E-mail para o Let's Encrypt" "pular" || return 1
-            [[ "$NEW_SSL_EMAIL" == "pular" ]] && NEW_SSL_EMAIL=""
-            print_info "Lembrete: o DNS de '${NEW_DOMAIN}' precisa apontar para este servidor para a emissão funcionar (já checamos isso acima)."
-            ;;
-        "Autoassinado") NEW_SSL_MODE="selfsigned" ;;
-        "Sem SSL")      NEW_SSL_MODE="none" ;;
-    esac
 
     echo
     print_step "Resumo"
     print_dim "Nome:      ${NEW_NAME}"
     print_dim "Pasta:     $(project_app_dir "$NEW_NAME")"
     if [[ "$NEW_ACCESS_MODE" == "ip" ]]; then
-        print_dim "Acesso:    http://${NEW_DOMAIN}:${NEW_PORT} (via IP, sem domínio)"
+        print_dim "Acesso:    ${NEW_DOMAIN} (via IP, sem domínio)"
     else
         print_dim "Domínio:   ${NEW_DOMAIN}"
     fi
     print_dim "Git:       ${NEW_USE_GIT} ${NEW_REPO_URL:+(${NEW_REPO_URL} @ ${NEW_BRANCH})}"
-    print_dim "Porta:     ${NEW_PORT}"
-    print_dim "SSL:       ${NEW_SSL_MODE}"
-    [[ -n "$NEW_BIND_IP" ]] && print_dim "IP fixo:   ${NEW_BIND_IP} (Nginx só vai escutar neste endereço)"
+    if [[ "$NEW_OWN_INSTALLER" == "yes" ]]; then
+        print_dim "Instalador: próprio do projeto (server-manager só prepara a pasta e clona o código)"
+    else
+        print_dim "Porta:     ${NEW_PORT}"
+        print_dim "SSL:       ${NEW_SSL_MODE}"
+        [[ -n "$NEW_BIND_IP" ]] && print_dim "IP fixo:   ${NEW_BIND_IP} (Nginx só vai escutar neste endereço)"
+    fi
     echo
     confirm_yes_no "Confirmar criação do projeto com esses dados?" "S"
 }
@@ -475,7 +492,12 @@ add_project() {
     print_wizard_intro
 
     _add_ask_basic_info || { print_warn "Criação cancelada."; return 1; }
-    _add_resolve_db_name || { print_warn "Criação cancelada."; return 1; }
+    if [[ "$NEW_OWN_INSTALLER" != "yes" ]]; then
+        _add_resolve_db_name || { print_warn "Criação cancelada."; return 1; }
+    else
+        NEW_DB_NAME=""
+        NEW_DB_USER=""
+    fi
 
     local name="$NEW_NAME"
 
@@ -505,10 +527,40 @@ add_project() {
     project_conf_set "$name" "LINUX_USER" "proj_${name}"
     project_conf_set "$name" "DB_NAME" "$NEW_DB_NAME"
     project_conf_set "$name" "DB_USER" "$NEW_DB_USER"
+    project_conf_set "$name" "OWN_INSTALLER" "$NEW_OWN_INSTALLER"
     project_conf_set "$name" "CREATED_AT" "$(date '+%Y-%m-%d %H:%M:%S')"
 
     add_step "Obtendo código-fonte" _add_fetch_app_code "$name" \
         || { _add_abort "$name" "não foi possível obter o código-fonte"; return 1; }
+
+    if [[ "$NEW_OWN_INSTALLER" == "yes" ]]; then
+        # Projeto com instalador/deploy próprio: o server-manager só prepara
+        # a pasta (usuário Linux, diretórios, código clonado) e para por
+        # aqui — nada de venv/banco/migrations/systemd/Nginx/SSL automáticos,
+        # para não competir com o que o próprio instalador do projeto vai
+        # configurar sozinho (às vezes até fora de /srv/projects).
+        chown -R "proj_${name}:proj_${name}" "$(project_dir "$name")"
+        chmod 700 "$(project_conf_file "$name")" 2>/dev/null || true
+
+        trap - INT
+
+        echo
+        print_ok "Pasta do projeto '${name}' criada e pronta para receber a instalação!"
+        print_dim "Pasta do projeto (código já clonado aqui): $(project_app_dir "$name")"
+        print_dim "Usuário Linux dono da pasta:                proj_${name}"
+        print_dim "Uploads:                                    $(project_uploads_dir "$name")"
+        print_dim "Logs:                                       $(project_logs_dir "$name")"
+        print_dim "Backups:                                    $(project_backups_dir "$name")"
+        echo
+        print_step "Próximos passos"
+        print_dim "  1) Entre na pasta do projeto: cd $(project_app_dir "$name")"
+        print_dim "  2) Rode o instalador/deploy do próprio projeto (ex.: sudo bash deploy/scripts/install.sh), seguindo as instruções dele."
+        print_warn "Nenhum venv, banco de dados, systemd, Nginx ou SSL foi configurado pelo server-manager para este projeto — é tudo por conta do instalador do próprio projeto, para não haver conflito (ex.: dois serviços/vhosts disputando o mesmo domínio)."
+        print_dim "Se o instalador do projeto criar recursos FORA de $(project_dir "$name") (outra pasta, outro serviço systemd, outro vhost Nginx), remover este projeto por aqui (Projetos → Remover Projeto) não vai desfazer aquilo — use o desinstalador/rollback do próprio projeto para isso."
+
+        log_action_user "OK" "Pasta do projeto '${name}' preparada (instalador próprio, sem auto-configuração de venv/banco/systemd/Nginx)."
+        return 0
+    fi
 
     print_dim "Instalando o ambiente Python e as dependências do projeto — isso pode levar de alguns segundos a alguns minutos dependendo do tamanho do projeto e da velocidade da rede. Não precisa interromper; o spinner girando é normal enquanto isso roda."
     add_step "Criando virtualenv e instalando Gunicorn" _add_setup_venv "$name" \

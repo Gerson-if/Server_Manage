@@ -57,6 +57,9 @@ _status_ssl_summary() {
             SM_LAST_SSL_SUMMARY="auto(${days_left}d)"
             (( days_left <= 14 )) && SM_STATUS_SSL_WARNINGS+=("${name}: certificado autoassinado expira em ${days_left} dia(s)")
             ;;
+        externo)
+            SM_LAST_SSL_SUMMARY="instalador próprio"
+            ;;
         *)
             SM_LAST_SSL_SUMMARY="sem SSL"
             ;;
@@ -137,12 +140,20 @@ _project_show_details() {
     print_dim "Backups:                       $(project_backups_dir "$name")"
     print_dim "Variáveis de ambiente (.env):  $(project_env_file "$name")"
     print_dim "Configuração do server-manager: $(project_conf_file "$name")"
-    print_dim "Vhost do Nginx:                /etc/nginx/sites-available/${name}.conf"
-    print_dim "Serviço systemd:               proj-${name} (systemctl status proj-${name})"
+    if [[ "${PC_OWN_INSTALLER:-no}" == "yes" ]]; then
+        print_dim "Vhost do Nginx / serviço systemd: não configurados pelo server-manager (instalador próprio do projeto)"
+    else
+        print_dim "Vhost do Nginx:                /etc/nginx/sites-available/${name}.conf"
+        print_dim "Serviço systemd:               proj-${name} (systemctl status proj-${name})"
+    fi
     if [[ -n "${PC_DB_NAME:-}" ]]; then
         print_dim "Banco de dados:                ${PC_DB_NAME} (usuário: ${PC_DB_USER:-?})"
     fi
     if [[ -n "${PC_USE_GIT:-}" && "$PC_USE_GIT" == "yes" ]]; then
         print_dim "Repositório Git:               ${PC_REPO_URL:-?} (branch: ${PC_BRANCH:-?})"
+    fi
+    if [[ "${PC_OWN_INSTALLER:-no}" == "yes" ]]; then
+        echo
+        print_warn "Este projeto usa instalador/deploy próprio — o server-manager só criou o usuário Linux, a pasta e clonou o código. Venv, banco, systemd, Nginx e SSL (se existirem) foram configurados pelo instalador do próprio projeto, possivelmente fora desta pasta."
     fi
 }
