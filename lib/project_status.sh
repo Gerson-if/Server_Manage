@@ -105,11 +105,44 @@ show_status() {
         for w in "${SM_STATUS_SSL_WARNINGS[@]}"; do
             print_warn "  - $w"
         done
-        print_dim "Use a opção 9 (Renovar SSL) para renovar."
+        print_dim "Use Manutenção → Renovar SSL para renovar."
     fi
 
     echo
     print_step "Recursos do host"
     check_disk_space / 0 || true
     check_memory 0 || true
+
+    echo
+    if confirm_yes_no "Ver pastas/arquivos completos de um projeto (onde está o código, venv, logs, .env)?" "N"; then
+        local detail_name
+        select_from_menu detail_name "Escolha o projeto" "${projects[@]}" || return 0
+        _project_show_details "$detail_name"
+    fi
+}
+
+# _project_show_details <projeto>: mostra todos os caminhos no disco de um
+# projeto — pensado para responder "onde está o meu projeto configurado?" a
+# qualquer momento, não só na hora de criar.
+_project_show_details() {
+    local name="$1"
+    project_conf_all "$name"
+
+    echo
+    print_step "Detalhes de '${name}'"
+    print_dim "Pasta do projeto (código):     $(project_app_dir "$name")"
+    print_dim "Ambiente virtual (venv):       $(project_venv_dir "$name")"
+    print_dim "Uploads:                       $(project_uploads_dir "$name")"
+    print_dim "Logs (Gunicorn/Nginx):         $(project_logs_dir "$name")"
+    print_dim "Backups:                       $(project_backups_dir "$name")"
+    print_dim "Variáveis de ambiente (.env):  $(project_env_file "$name")"
+    print_dim "Configuração do server-manager: $(project_conf_file "$name")"
+    print_dim "Vhost do Nginx:                /etc/nginx/sites-available/${name}.conf"
+    print_dim "Serviço systemd:               proj-${name} (systemctl status proj-${name})"
+    if [[ -n "${PC_DB_NAME:-}" ]]; then
+        print_dim "Banco de dados:                ${PC_DB_NAME} (usuário: ${PC_DB_USER:-?})"
+    fi
+    if [[ -n "${PC_USE_GIT:-}" && "$PC_USE_GIT" == "yes" ]]; then
+        print_dim "Repositório Git:               ${PC_REPO_URL:-?} (branch: ${PC_BRANCH:-?})"
+    fi
 }

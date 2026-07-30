@@ -108,12 +108,20 @@ _add_ask_basic_info() {
     local suggested_name
     suggested_name="$(_add_suggest_project_name "$NEW_DOMAIN")"
     ask_input NEW_NAME "Nome do projeto" "$suggested_name" validate_project_name || return 1
+    print_dim "A pasta do código deste projeto vai ficar em: $(project_app_dir "$NEW_NAME")"
 
-    if confirm_yes_no "Utilizar Git para o código-fonte?" "S"; then
+    echo
+    local source_choice
+    select_from_menu source_choice "De onde vem o código do seu projeto?" \
+        "Baixar e instalar direto de um repositório Git (GitHub, GitLab, Bitbucket...)" \
+        "Deixar uma app de exemplo por enquanto (envio meus arquivos depois)" \
+        || return 1
+
+    if [[ "$source_choice" == "Baixar e instalar direto de um repositório Git (GitHub, GitLab, Bitbucket...)" ]]; then
         NEW_USE_GIT="yes"
         print_info "Se o repositório for privado, configure o acesso ANTES de continuar (chave SSH sem senha já autorizada neste servidor, ou um token de acesso embutido na própria URL https). O assistente não consegue pedir usuário/senha no meio do processo — se precisar de credencial, a etapa vai falhar rápido com uma mensagem clara, em vez de ficar travada."
-        ask_input NEW_REPO_URL "URL do repositório Git" || return 1
-        ask_input NEW_BRANCH "Branch" "main" || return 1
+        ask_input NEW_REPO_URL "Cole aqui o link do repositório Git do seu projeto (ex.: https://github.com/usuario/projeto.git)" || return 1
+        ask_input NEW_BRANCH "Branch a instalar" "main" || return 1
         print_step "Verificando acesso ao repositório (até 15s)..."
         if timeout 15 git ls-remote --exit-code -h "$NEW_REPO_URL" >/dev/null 2>&1; then
             print_ok "Repositório acessível."
@@ -125,6 +133,7 @@ _add_ask_basic_info() {
         NEW_USE_GIT="no"
         NEW_REPO_URL=""
         NEW_BRANCH=""
+        print_dim "Ok — vou colocar uma app Flask de exemplo em $(project_app_dir "$NEW_NAME") para você substituir depois pelo seu código (por SSH/SFTP, ou rodando 'Atualizar Projeto' se apontar um Git mais tarde)."
     fi
 
     local suggested_port
@@ -150,6 +159,7 @@ _add_ask_basic_info() {
     echo
     print_step "Resumo"
     print_dim "Nome:      ${NEW_NAME}"
+    print_dim "Pasta:     $(project_app_dir "$NEW_NAME")"
     if [[ "$NEW_ACCESS_MODE" == "ip" ]]; then
         print_dim "Acesso:    http://${NEW_DOMAIN}:${NEW_PORT} (via IP, sem domínio)"
     else
@@ -486,6 +496,11 @@ add_project() {
 
     echo
     print_ok "Projeto '${name}' criado com sucesso!"
+    print_dim "Pasta do projeto (onde está o código): $(project_app_dir "$name")"
+    print_dim "Ambiente virtual (venv):               $(project_venv_dir "$name")"
+    print_dim "Logs (Gunicorn/Nginx):                  $(project_logs_dir "$name")"
+    print_dim "Variáveis de ambiente (.env):           $(project_env_file "$name")"
+    echo
     if [[ "$NEW_ACCESS_MODE" == "ip" ]]; then
         print_dim "Acesso:         ${ssl_prefix}://${NEW_DOMAIN} (via IP desta VPS/VM)"
     else
@@ -495,5 +510,19 @@ add_project() {
     print_dim "Banco:          ${NEW_DB_NAME} (usuário: ${NEW_DB_USER})"
     print_dim "Serviço:        systemctl status proj-${name}"
     print_warn "Senha do banco gerada e salva em $(project_env_file "$name") (chmod 600) — não será mostrada novamente."
+
+    echo
+    if [[ "$NEW_USE_GIT" == "no" ]]; then
+        print_step "Próximos passos"
+        print_dim "Uma app de exemplo está rodando em ${ssl_prefix}://${NEW_DOMAIN} — para colocar seu próprio código:"
+        print_dim "  1) Envie seus arquivos para $(project_app_dir "$name") (via SFTP/SCP, como o usuário 'proj_${name}')."
+        print_dim "  2) Vá em Projetos → Reiniciar Projeto para o Gunicorn carregar o novo código."
+        print_dim "  (Ou, se preferir, remova este projeto e crie de novo apontando para um repositório Git.)"
+    else
+        print_step "Próximos passos"
+        print_dim "Seu projeto já foi baixado do Git e está no ar em ${ssl_prefix}://${NEW_DOMAIN}."
+        print_dim "Para atualizar depois de um novo 'git push', use Projetos → Atualizar Projeto."
+    fi
+
     log_action_user "OK" "Projeto '${name}' criado (acesso=${NEW_ACCESS_MODE}:${NEW_DOMAIN}, porta=${NEW_PORT}, ssl=${NEW_SSL_MODE})."
 }

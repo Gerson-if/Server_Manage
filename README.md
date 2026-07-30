@@ -45,7 +45,7 @@ ações de fato:
 ╔═════════════════════════════════════════╗
 ║             SERVER MANAGER              ║
 ╚═════════════════════════════════════════╝
-v1.4.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
+v1.5.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
 
 Menu principal
   1) Servidor
@@ -92,24 +92,49 @@ Rode **Servidor → Configurar Servidor** primeiro (uma única vez por
 servidor). Depois disso, use **Projetos → Adicionar Projeto** para cada novo
 projeto. As perguntas feitas são só o essencial e em uma ordem pensada pra
 exigir o mínimo de decisões: primeiro como o projeto vai ser acessado
-(domínio ou IP), depois o nome do projeto já vem sugerido automaticamente
-(editável), Git (sim/não), porta e modo de SSL. Todo o resto (venv,
-instalação de dependências, build de front-end, banco de dados, migrations,
-Nginx, systemd, SSL) é resolvido automaticamente, com detecção baseada no
-que existir no repositório do projeto:
+(domínio ou IP), depois o nome do projeto (já vem sugerido automaticamente,
+editável — e assim que você confirma o nome, o script já mostra a pasta
+exata onde o código vai ficar), de onde vem o código, porta e modo de SSL.
 
-| Se existir...          | O que acontece automaticamente          |
-|-------------------------|------------------------------------------|
-| `requirements.txt`      | `pip install -r requirements.txt`         |
-| `package.json`           | Node.js é instalado se preciso, `npm install`, e `npm run build` se houver esse script |
-| `migrations/`           | `flask db upgrade`                        |
-| `.env.example`           | copiado para `.env` (se ainda não existir)|
-| `gunicorn.conf.py`       | usado no lugar do gerado automaticamente  |
-| `wsgi.py` / `app.py`     | detectado como ponto de entrada do Gunicorn |
+### De onde vem o código do projeto
 
-Se nada disso existir (projeto sem Git), uma app Flask mínima é gerada em
-`app/` só para validar que Nginx/Gunicorn/SSL estão funcionando — substitua
-pelo código real depois.
+Essa pergunta é explícita — não é mais um simples "usar Git? sim/não":
+
+```
+De onde vem o código do seu projeto?
+  1) Baixar e instalar direto de um repositório Git (GitHub, GitLab, Bitbucket...)
+  2) Deixar uma app de exemplo por enquanto (envio meus arquivos depois)
+  0) Cancelar
+```
+
+- **Opção 1**: cole o link do SEU repositório (o do seu projeto de
+  preferência) e a branch — o script clona, instala as dependências e
+  configura tudo sozinho, com detecção baseada no que existir no
+  repositório:
+
+  | Se existir...          | O que acontece automaticamente          |
+  |-------------------------|------------------------------------------|
+  | `requirements.txt`      | `pip install -r requirements.txt`         |
+  | `package.json`           | Node.js é instalado se preciso, `npm install`, e `npm run build` se houver esse script |
+  | `migrations/`           | `flask db upgrade`                        |
+  | `.env.example`           | copiado para `.env` (se ainda não existir)|
+  | `gunicorn.conf.py`       | usado no lugar do gerado automaticamente  |
+  | `wsgi.py` / `app.py`     | detectado como ponto de entrada do Gunicorn |
+
+- **Opção 2**: uma app Flask mínima é gerada na pasta do projeto só para
+  validar que Nginx/Gunicorn/SSL estão funcionando. Depois, é só enviar
+  seus próprios arquivos para essa mesma pasta (por SFTP/SCP) e rodar
+  **Projetos → Reiniciar Projeto** — o caminho exato da pasta é mostrado ao
+  final da criação e sempre que você quiser em **Projetos → Ver Status dos
+  Projetos → "ver detalhes de um projeto"**.
+
+### Onde fica cada projeto
+
+Ao final de "Adicionar Projeto" (e a qualquer momento depois, em **Ver
+Status dos Projetos**, respondendo "sim" para ver detalhes de um projeto),
+o script mostra os caminhos completos: pasta do código, ambiente virtual,
+logs, arquivo `.env`, arquivo de configuração, vhost do Nginx e o nome do
+serviço systemd — para nunca ficar na dúvida de onde uma configuração está.
 
 ### Repositórios privados no Git
 
