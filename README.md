@@ -9,9 +9,10 @@ dados, usuário do sistema, arquivos e logs próprios).
 
 - Ubuntu Server 24.04 LTS (22.04 também deve funcionar; versões mais antigas não são garantidas).
 - Acesso root (via `sudo`).
-- Um domínio já apontando (ou que vá apontar) para o IP da VPS, para cada projeto que for hospedado.
+- Um domínio apontando para o IP da VPS **ou** simplesmente o(s) IP(s) da
+  própria VPS/VM — cada projeto escolhe um dos dois na hora de ser criado.
 
-Nada além de `bash` precisa estar pré-instalado — a opção **1 - Configurar
+Nada além de `bash` precisa estar pré-instalado — **Servidor → Configurar
 Servidor** instala tudo o resto (Python, PostgreSQL, Nginx, Certbot, etc.).
 
 ## Instalação
@@ -34,54 +35,57 @@ O `install.sh` é opcional — também funciona rodar direto da pasta com
 ## Uso
 
 Rode `sudo server-manager` e siga o menu (o cabeçalho mostra a versão
-instalada, se o servidor já foi configurado e quantos projetos existem):
+instalada, se o servidor já foi configurado e quantos projetos existem).
+
+O menu tem duas camadas, para não virar uma lista gigante de opções: a tela
+inicial só mostra categorias, e cada categoria abre sua própria tela com as
+ações de fato:
 
 ```
 ╔═════════════════════════════════════════╗
 ║             SERVER MANAGER              ║
 ╚═════════════════════════════════════════╝
-v1.2.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
+v1.3.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
 
-┃ SERVIDOR
-   1 - Configurar Servidor
-  10 - Atualizar o Server Manager
-
-┃ PROJETOS
-   2 - Adicionar Projeto
-   3 - Atualizar Projeto
-   4 - Remover Projeto
-   5 - Reiniciar Projeto
-   6 - Ver Status dos Projetos
-
-┃ MANUTENÇÃO
-   7 - Backup de Projeto
-   8 - Restaurar Backup
-   9 - Renovar SSL
-  11 - Logs e Diagnóstico
-
-   0 - Sair
+Menu principal
+  1) Servidor
+  2) Projetos
+  3) Manutenção
+  4) Logs e Diagnóstico
+  0) Cancelar
 ```
+
+Por exemplo, escolhendo **2) Projetos**:
+
+```
+Projetos — o que deseja fazer?
+  1) Adicionar Projeto
+  2) Atualizar Projeto
+  3) Remover Projeto
+  4) Reiniciar Projeto
+  5) Ver Status dos Projetos
+  0) Cancelar
+```
+
+Essa mesma convenção vale dentro de QUALQUER pergunta de texto do menu, não
+só nas telas de navegação: digite **0** a qualquer momento para cancelar a
+operação atual e voltar (mesma tecla de "0) Cancelar"). Isso interrompe só
+aquele assistente (ex.: "Adicionar Projeto") — nunca é preciso fechar o
+terminal/script no meio de uma configuração. Se algo já tiver sido criado em
+disco até o momento do cancelamento (usuário Linux, banco de dados,
+diretórios...), o próprio script desfaz automaticamente antes de voltar.
 
 (Em terminais sem suporte a UTF-8 o menu cai automaticamente para bordas em ASCII.)
 
-### Cancelar/voltar a qualquer momento
-
-Nenhuma pergunta do menu prende você: em qualquer prompt de texto digite
-**0** para cancelar (mesma tecla usada em "0) Cancelar" nos menus de
-seleção). Isso interrompe só aquele assistente (ex.: "Adicionar Projeto") e
-volta para o menu principal — nunca é preciso fechar o terminal/script no
-meio de uma configuração. Se algo já tiver sido criado em disco até o
-momento do cancelamento (usuário Linux, banco de dados, diretórios...), o
-próprio script desfaz automaticamente antes de voltar ao menu.
-
-Rode a opção **1** primeiro (uma única vez por servidor). Depois disso, use a
-opção **2** para cada novo projeto. As perguntas feitas são só o essencial e
-em uma ordem pensada pra exigir o mínimo de decisões: primeiro como o
-projeto vai ser acessado (domínio ou IP), depois o nome do projeto já vem
-sugerido automaticamente (editável), Git (sim/não), porta e modo de SSL.
-Todo o resto (venv, instalação de dependências, build de front-end, banco de
-dados, migrations, Nginx, systemd, SSL) é resolvido automaticamente, com
-detecção baseada no que existir no repositório do projeto:
+Rode **Servidor → Configurar Servidor** primeiro (uma única vez por
+servidor). Depois disso, use **Projetos → Adicionar Projeto** para cada novo
+projeto. As perguntas feitas são só o essencial e em uma ordem pensada pra
+exigir o mínimo de decisões: primeiro como o projeto vai ser acessado
+(domínio ou IP), depois o nome do projeto já vem sugerido automaticamente
+(editável), Git (sim/não), porta e modo de SSL. Todo o resto (venv,
+instalação de dependências, build de front-end, banco de dados, migrations,
+Nginx, systemd, SSL) é resolvido automaticamente, com detecção baseada no
+que existir no repositório do projeto:
 
 | Se existir...          | O que acontece automaticamente          |
 |-------------------------|------------------------------------------|
@@ -95,6 +99,16 @@ detecção baseada no que existir no repositório do projeto:
 Se nada disso existir (projeto sem Git), uma app Flask mínima é gerada em
 `app/` só para validar que Nginx/Gunicorn/SSL estão funcionando — substitua
 pelo código real depois.
+
+### Repositórios privados no Git
+
+Se o repositório exigir usuário/senha ou chave SSH, configure o acesso
+**antes** de rodar "Adicionar Projeto" (ex.: uma chave SSH sem senha já
+autorizada no GitHub/GitLab, ou um token de acesso embutido na própria URL
+`https://usuario:token@github.com/...`). O assistente nunca vai ficar
+esperando você digitar uma senha no meio do processo — se a credencial não
+estiver configurada, a etapa de Git falha rápido com uma mensagem clara, em
+vez de parecer travada sem explicação.
 
 ### Domínio ou IP — apontamento correto automaticamente
 
@@ -113,6 +127,25 @@ Ao adicionar um projeto, a primeira pergunta é **como ele vai ser acessado**:
 
 Isso evita o erro comum de configurar o Nginx/SSL apontando para o IP
 errado quando o servidor tem mais de um endereço.
+
+**Fixar o projeto num IP específico (VPS/VM com vários IPs):** quando a
+máquina tem mais de um IP configurado, o script pode fazer o Nginx deste
+projeto escutar SÓ nesse endereço, em vez de todas as interfaces —
+isolamento útil se cada IP fixo da VPS deve responder por um projeto
+diferente:
+
+- No modo **IP**, se você escolher um dos IPs detectados na lista (não o
+  "Outro, digitar manualmente"), o script já fixa automaticamente o Nginx
+  nesse endereço — nenhuma pergunta extra.
+- No modo **domínio**, se a VPS tiver mais de um IP, o script pergunta
+  (opcional, padrão "não") se você quer fixar este projeto em um dos IPs
+  detectados.
+
+Só é oferecido fixar em IPs **detectados de verdade** numa interface de
+rede local — nunca num IP digitado manualmente, porque IPs elásticos/NAT de
+alguns provedores não existem na interface do sistema operacional, e o
+Nginx não consegue escutar num endereço que a máquina não possui de fato
+(o `nginx -t` acusaria erro de bind).
 
 ## O que fica instalado na VPS
 
@@ -153,7 +186,7 @@ responsabilidade de cada módulo.
 
 ## Backup e restauração
 
-**Backup de Projeto** (opção 7) gera, dentro de `backups/` do próprio
+**Manutenção → Backup de Projeto** gera, dentro de `backups/` do próprio
 projeto: um dump do PostgreSQL, um `.tar.gz` de `app/` + `uploads/`, e uma
 cópia do `.env`. Mantém por padrão os 5 backups mais recentes de cada tipo.
 
@@ -161,9 +194,9 @@ Um backup de segurança é criado automaticamente antes de **Atualizar
 Projeto** e antes de **Remover Projeto** — para poder reverter caso um `git
 pull`/migration quebre algo.
 
-**Restaurar Backup** (opção 8) lista os pontos de backup disponíveis para o
-projeto escolhido e restaura banco + arquivos + `.env`, criando antes um
-backup do estado atual (por segurança).
+**Manutenção → Restaurar Backup** lista os pontos de backup disponíveis
+para o projeto escolhido e restaura banco + arquivos + `.env`, criando
+antes um backup do estado atual (por segurança).
 
 ## SSL
 
@@ -175,13 +208,13 @@ Três modos, escolhidos ao adicionar o projeto:
   Navegadores mostrarão aviso de segurança — útil para ambientes internos/teste.
 - **Sem SSL**: só HTTP.
 
-A opção **9 - Renovar SSL** renova todos os certificados Let's Encrypt de
+**Manutenção → Renovar SSL** renova todos os certificados Let's Encrypt de
 uma vez (`certbot renew`), força a renovação de um domínio específico, ou
 regenera um certificado autoassinado.
 
 ## Atualizando o próprio Server Manager
 
-A opção **10 - Atualizar o Server Manager** verifica se há uma versão mais
+**Servidor → Atualizar o Server Manager** verifica se há uma versão mais
 nova no GitHub e, se houver, mostra a lista de novidades e aplica a
 atualização com um clique — sem afetar em nada os projetos já hospedados
 (eles vivem em `/srv/projects`, uma pasta totalmente separada da instalação
@@ -189,7 +222,7 @@ do server-manager).
 
 - Se a instalação foi feita via `git clone`, a atualização é imediata.
 - Se foi feita a partir de um `.tar.gz` (sem Git), a primeira vez que você
-  usar a opção 10 ela oferece "adotar" o Git automaticamente, para as
+  usar essa opção ela oferece "adotar" o Git automaticamente, para as
   próximas atualizações ficarem tão simples quanto essa.
 - Antes de aplicar, o script sempre confirma com você e avisa que qualquer
   alteração manual feita nos arquivos do server-manager será substituída.
@@ -199,8 +232,8 @@ do server-manager).
 
 ## Logs e diagnóstico
 
-A opção **11 - Logs e Diagnóstico** ajuda a investigar problemas sem
-precisar decorar caminhos de arquivo:
+**Logs e Diagnóstico** (categoria própria no menu principal) ajuda a
+investigar problemas sem precisar decorar caminhos de arquivo:
 
 - **Log geral do server-manager**: últimas ações registradas por qualquer
   operação do menu (`/var/log/server-manager/server-manager.log`).

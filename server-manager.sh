@@ -58,6 +58,77 @@ _menu_status_line() {
     print_dim "v${version}  •  ${configured_txt}${C_DIM}  •  ${count} projeto(s) hospedado(s)${C_RESET}"
 }
 
+# --- Navegação em duas camadas -------------------------------------------------
+# O menu principal só lista categorias (poucas opções, fácil de escanear);
+# cada categoria abre sua própria tela com as ações de fato. Em qualquer
+# nível, "0) Cancelar" volta um passo — no menu principal isso significa
+# "Sair"; dentro de uma categoria, volta para o menu principal. Isso resolve
+# o problema de um menu único gigante e sem hierarquia.
+_menu_servidor() {
+    while true; do
+        clear 2>/dev/null || true
+        print_header "SERVIDOR"
+        _menu_status_line
+        echo
+        local choice
+        select_from_menu choice "Servidor — o que deseja fazer?" \
+            "Configurar Servidor (rodar uma vez por VPS/VM)" \
+            "Atualizar o Server Manager" \
+            || return 0
+        case "$choice" in
+            "Configurar Servidor (rodar uma vez por VPS/VM)") setup_server ;;
+            "Atualizar o Server Manager")                     update_script ;;
+        esac
+        press_enter
+    done
+}
+
+_menu_projetos() {
+    while true; do
+        clear 2>/dev/null || true
+        print_header "PROJETOS"
+        _menu_status_line
+        echo
+        local choice
+        select_from_menu choice "Projetos — o que deseja fazer?" \
+            "Adicionar Projeto" \
+            "Atualizar Projeto" \
+            "Remover Projeto" \
+            "Reiniciar Projeto" \
+            "Ver Status dos Projetos" \
+            || return 0
+        case "$choice" in
+            "Adicionar Projeto")       add_project ;;
+            "Atualizar Projeto")       update_project ;;
+            "Remover Projeto")         remove_project ;;
+            "Reiniciar Projeto")       restart_project ;;
+            "Ver Status dos Projetos") show_status ;;
+        esac
+        press_enter
+    done
+}
+
+_menu_manutencao() {
+    while true; do
+        clear 2>/dev/null || true
+        print_header "MANUTENÇÃO"
+        _menu_status_line
+        echo
+        local choice
+        select_from_menu choice "Manutenção — o que deseja fazer?" \
+            "Backup de Projeto" \
+            "Restaurar Backup" \
+            "Renovar SSL" \
+            || return 0
+        case "$choice" in
+            "Backup de Projeto") backup_project ;;
+            "Restaurar Backup")  restore_backup ;;
+            "Renovar SSL")       renew_ssl ;;
+        esac
+        press_enter
+    done
+}
+
 main_menu() {
     while true; do
         clear 2>/dev/null || true
@@ -65,49 +136,22 @@ main_menu() {
         _menu_status_line
         echo
 
-        print_section "SERVIDOR"
-        print_menu_item "1" "Configurar Servidor"
-        print_menu_item "10" "Atualizar o Server Manager"
-        echo
-        print_section "PROJETOS"
-        print_menu_item "2" "Adicionar Projeto"
-        print_menu_item "3" "Atualizar Projeto"
-        print_menu_item "4" "Remover Projeto"
-        print_menu_item "5" "Reiniciar Projeto"
-        print_menu_item "6" "Ver Status dos Projetos"
-        echo
-        print_section "MANUTENÇÃO"
-        print_menu_item "7" "Backup de Projeto"
-        print_menu_item "8" "Restaurar Backup"
-        print_menu_item "9" "Renovar SSL"
-        print_menu_item "11" "Logs e Diagnóstico"
-        echo
-        print_menu_item "0" "Sair"
-        echo
-
-        local choice
+        local category
         # _handle_input_eof (lib/ui.sh) cuida de EOF/stdin fechado (ex.:
         # Ctrl+D) saindo de forma limpa, em vez de girar em loop.
-        read -r -p "Escolha uma opção: " choice || _handle_input_eof
-        echo
+        select_from_menu category "Menu principal" \
+            "Servidor" \
+            "Projetos" \
+            "Manutenção" \
+            "Logs e Diagnóstico" \
+            || { print_ok "Até logo."; break; }
 
-        case "$choice" in
-            1)  setup_server ;;
-            2)  add_project ;;
-            3)  update_project ;;
-            4)  remove_project ;;
-            5)  restart_project ;;
-            6)  show_status ;;
-            7)  backup_project ;;
-            8)  restore_backup ;;
-            9)  renew_ssl ;;
-            10) update_script ;;
-            11) view_logs ;;
-            0)  print_ok "Até logo."; break ;;
-            *)  print_warn "Opção inválida." ;;
+        case "$category" in
+            "Servidor")           _menu_servidor ;;
+            "Projetos")           _menu_projetos ;;
+            "Manutenção")         _menu_manutencao ;;
+            "Logs e Diagnóstico") view_logs; press_enter ;;
         esac
-
-        press_enter
     done
 }
 

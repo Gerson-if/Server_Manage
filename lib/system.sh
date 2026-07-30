@@ -11,6 +11,18 @@ SM_LOCK_FILE="${SM_LOCK_FILE:-/var/run/server-manager.lock}"
 SM_STATE_DIR="${SM_STATE_DIR:-/etc/server-manager}"
 SM_SETUP_MARKER="${SM_STATE_DIR}/.configured"
 
+# --- Git sempre não-interativo -------------------------------------------------
+# NENHUM comando git rodado pelo server-manager (clone, pull, ls-remote, e a
+# própria auto-atualização) pode ficar esperando o admin digitar usuário/senha
+# ou confirmar uma chave SSH — isso é exatamente o que fazia "Adicionar
+# Projeto"/"Atualizar Projeto" parecerem travados: a pergunta ficava presa no
+# log redirecionado do spinner (invisível na tela) ou aparecia misturada com
+# a animação do spinner, sem nenhuma instrução clara. Com isso, qualquer
+# comando git que precisaria de credencial falha IMEDIATAMENTE com uma
+# mensagem de erro legível, em vez de travar esperando para sempre.
+export GIT_TERMINAL_PROMPT=0
+export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10}"
+
 # --- Templating ----------------------------------------------------------------
 # render_template <template> <destino> '<$VAR1 $VAR2 ...>'
 # Usa `envsubst` restrito à lista de variáveis passada — assim placeholders

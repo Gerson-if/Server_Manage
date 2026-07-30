@@ -4,7 +4,7 @@
 # o bloco :443 e o redirect automático na primeira emissão do certificado.)
 
 server {
-    listen 80;
+    ${LISTEN_80}
     ${IPV6_LISTEN_80}
     server_name ${SERVER_NAMES};
 

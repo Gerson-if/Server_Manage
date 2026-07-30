@@ -3,14 +3,14 @@
 # Não edite manualmente — use o menu "Adicionar/Atualizar Projeto" para mudanças.
 
 server {
-    listen 80;
+    ${LISTEN_80}
     ${IPV6_LISTEN_80}
     server_name ${SERVER_NAMES};
     return 301 https://$host$request_uri;
 }
 
 server {
-    listen 443 ssl;
+    ${LISTEN_443}
     ${IPV6_LISTEN_443}
     server_name ${SERVER_NAMES};
 

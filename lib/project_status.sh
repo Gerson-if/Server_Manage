@@ -78,7 +78,7 @@ show_status() {
     print_table_row "PROJETO" "DOMÍNIO/IP" "PORTA" "STATUS" "MEM" "DISCO" "SSL"
     print_table_row "-------" "-------" "-----" "------" "---" "-----" "---"
 
-    local name state mem disk ssl_info
+    local name state mem disk ssl_info domain_display
     for name in "${projects[@]}"; do
         project_conf_all "$name"
         state="$(_status_service_state "$name")"
@@ -87,7 +87,15 @@ show_status() {
         _status_ssl_summary "$name" "${PC_SSL_MODE:-none}" "${PC_DOMAIN:-}"
         ssl_info="$SM_LAST_SSL_SUMMARY"
 
-        print_table_row "$name" "${PC_DOMAIN:-?}" "${PC_PORT:-?}" "$state" "$mem" "${disk:--}" "$ssl_info"
+        domain_display="${PC_DOMAIN:-?}"
+        # Se o Nginx deste projeto está fixado num IP diferente do domínio
+        # (ex.: domínio + IP fixo específico numa VPS multi-IP), mostra os
+        # dois — evita confusão de "por que não responde no outro IP?".
+        if [[ -n "${PC_BIND_IP:-}" && "$PC_BIND_IP" != "$PC_DOMAIN" ]]; then
+            domain_display="${domain_display} (fixo: ${PC_BIND_IP})"
+        fi
+
+        print_table_row "$name" "$domain_display" "${PC_PORT:-?}" "$state" "$mem" "${disk:--}" "$ssl_info"
     done
 
     if [[ ${#SM_STATUS_SSL_WARNINGS[@]} -gt 0 ]]; then

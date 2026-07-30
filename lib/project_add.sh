@@ -48,6 +48,18 @@ _add_suggest_project_name() {
 # só aparece como opção quando faz sentido (não é possível emitir para um IP
 # puro, sem domínio).
 _add_ask_basic_info() {
+    # IPs realmente presentes numa interface de rede desta máquina — usados
+    # tanto para o menu de "acessar via IP" quanto para a pergunta avançada
+    # de "fixar este projeto em um IP" mais abaixo. Nunca usamos um IP
+    # digitado manualmente ("Outro") para fixar o listen do Nginx, porque
+    # IPs elásticos/NAT muitas vezes não existem de fato na interface local
+    # — o Nginx não consegue fazer bind neles, e isso quebraria o serviço.
+    local all_ips ip_count=0
+    all_ips="$(detect_server_ips)"
+    [[ -n "$all_ips" ]] && ip_count="$(echo "$all_ips" | grep -c .)"
+
+    NEW_BIND_IP=""
+
     local access_choice
     select_from_menu access_choice "Como este projeto vai ser acessado?" \
         "Por um domínio (ex.: meusite.com.br)" \
@@ -58,18 +70,33 @@ _add_ask_basic_info() {
         NEW_ACCESS_MODE="domain"
         ask_input NEW_DOMAIN "Domínio (ex.: meusite.com.br)" "" validate_domain || return 1
         check_domain_dns "$NEW_DOMAIN" || confirm_yes_no "Continuar mesmo com o aviso de DNS acima?" "S" || return 1
+
+        # Pergunta avançada, só aparece se fizer sentido (mais de 1 IP nesta
+        # VPS/VM) e com padrão "não" — não atrapalha o caso comum de 1 IP só.
+        if (( ip_count >= 2 )); then
+            echo
+            print_info "Este servidor tem ${ip_count} IPs configurados. Por padrão o Nginx deste projeto escuta em todas as interfaces."
+            if confirm_yes_no "Fixar este projeto em um IP específico desta VPS/VM (avançado)?" "N"; then
+                local ip_menu=()
+                while IFS= read -r ip; do ip_menu+=("$ip"); done <<< "$all_ips"
+                select_from_menu NEW_BIND_IP "Escolha o IP para fixar este projeto" "${ip_menu[@]}" || NEW_BIND_IP=""
+            fi
+        fi
     else
         NEW_ACCESS_MODE="ip"
-        local detected chosen ips_menu=()
-        detected="$(detect_server_ips)"
-        if [[ -n "$detected" ]]; then
-            while IFS= read -r ip; do ips_menu+=("$ip"); done <<< "$detected"
+        local chosen ips_menu=()
+        if [[ -n "$all_ips" ]]; then
+            while IFS= read -r ip; do ips_menu+=("$ip"); done <<< "$all_ips"
             ips_menu+=("Outro (digitar manualmente)")
             select_from_menu chosen "IPs detectados nesta VPS/VM" "${ips_menu[@]}" || return 1
             if [[ "$chosen" == "Outro (digitar manualmente)" ]]; then
                 ask_input NEW_DOMAIN "Informe o IP (ex.: 203.0.113.10)" "" validate_ip_address || return 1
             else
                 NEW_DOMAIN="$chosen"
+                # veio da lista detectada (endereço real de uma interface) —
+                # se houver mais de um IP na máquina, fixamos o Nginx nele
+                # automaticamente, sem precisar perguntar de novo.
+                (( ip_count >= 2 )) && NEW_BIND_IP="$chosen"
             fi
         else
             print_warn "Não consegui detectar IPs automaticamente nesta máquina."
@@ -84,13 +111,14 @@ _add_ask_basic_info() {
 
     if confirm_yes_no "Utilizar Git para o código-fonte?" "S"; then
         NEW_USE_GIT="yes"
+        print_info "Se o repositório for privado, configure o acesso ANTES de continuar (chave SSH sem senha já autorizada neste servidor, ou um token de acesso embutido na própria URL https). O assistente não consegue pedir usuário/senha no meio do processo — se precisar de credencial, a etapa vai falhar rápido com uma mensagem clara, em vez de ficar travada."
         ask_input NEW_REPO_URL "URL do repositório Git" || return 1
         ask_input NEW_BRANCH "Branch" "main" || return 1
-        print_step "Verificando acesso ao repositório..."
+        print_step "Verificando acesso ao repositório (até 15s)..."
         if timeout 15 git ls-remote --exit-code -h "$NEW_REPO_URL" >/dev/null 2>&1; then
             print_ok "Repositório acessível."
         else
-            print_warn "Não foi possível confirmar acesso ao repositório agora (pode ser privado, exigir credenciais, ou a checagem expirou em 15s)."
+            print_warn "Não foi possível confirmar acesso ao repositório agora (pode ser privado sem credencial configurada, não existir, ou a checagem expirou em 15s)."
             confirm_yes_no "Continuar mesmo assim?" "S" || return 1
         fi
     else
@@ -111,8 +139,8 @@ _add_ask_basic_info() {
     case "$NEW_SSL_MODE" in
         "Let's Encrypt")
             NEW_SSL_MODE="letsencrypt"
-            ask_input NEW_SSL_EMAIL "E-mail para o Let's Encrypt (Enter para pular)" " " || return 1
-            NEW_SSL_EMAIL="${NEW_SSL_EMAIL// /}"
+            ask_input NEW_SSL_EMAIL "E-mail para o Let's Encrypt" "pular" || return 1
+            [[ "$NEW_SSL_EMAIL" == "pular" ]] && NEW_SSL_EMAIL=""
             print_info "Lembrete: o DNS de '${NEW_DOMAIN}' precisa apontar para este servidor para a emissão funcionar (já checamos isso acima)."
             ;;
         "Autoassinado") NEW_SSL_MODE="selfsigned" ;;
@@ -130,6 +158,7 @@ _add_ask_basic_info() {
     print_dim "Git:       ${NEW_USE_GIT} ${NEW_REPO_URL:+(${NEW_REPO_URL} @ ${NEW_BRANCH})}"
     print_dim "Porta:     ${NEW_PORT}"
     print_dim "SSL:       ${NEW_SSL_MODE}"
+    [[ -n "$NEW_BIND_IP" ]] && print_dim "IP fixo:   ${NEW_BIND_IP} (Nginx só vai escutar neste endereço)"
     echo
     confirm_yes_no "Confirmar criação do projeto com esses dados?" "S"
 }
@@ -353,9 +382,10 @@ _add_create_nginx_and_ssl() {
     if [[ "$NEW_SSL_MODE" == "selfsigned" ]]; then
         add_step "Gerando certificado autoassinado" generate_selfsigned_cert "$name" "$NEW_DOMAIN" || return 1
         generate_nginx_vhost "$name" selfsigned "$server_names" "$NEW_PORT" "$app_dir" "$log_dir" \
-            "$(selfsigned_cert_path "$name")" "$(selfsigned_key_path "$name")"
+            "$(selfsigned_cert_path "$name")" "$(selfsigned_key_path "$name")" "$NEW_BIND_IP"
     else
-        generate_nginx_vhost "$name" "$NEW_SSL_MODE" "$server_names" "$NEW_PORT" "$app_dir" "$log_dir"
+        generate_nginx_vhost "$name" "$NEW_SSL_MODE" "$server_names" "$NEW_PORT" "$app_dir" "$log_dir" \
+            "" "" "$NEW_BIND_IP"
     fi
 
     enable_nginx_vhost "$name"
@@ -391,6 +421,7 @@ add_project() {
     project_conf_set "$name" "PROJECT_NAME" "$name"
     project_conf_set "$name" "ACCESS_MODE" "$NEW_ACCESS_MODE"
     project_conf_set "$name" "DOMAIN" "$NEW_DOMAIN"
+    project_conf_set "$name" "BIND_IP" "$NEW_BIND_IP"
     project_conf_set "$name" "PORT" "$NEW_PORT"
     project_conf_set "$name" "SSL_MODE" "$NEW_SSL_MODE"
     project_conf_set "$name" "USE_GIT" "$NEW_USE_GIT"
