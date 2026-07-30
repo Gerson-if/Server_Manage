@@ -56,7 +56,7 @@ _add_ask_basic_info() {
 
     if [[ "$access_choice" == "Por um domínio (ex.: meusite.com.br)" ]]; then
         NEW_ACCESS_MODE="domain"
-        ask_input NEW_DOMAIN "Domínio (ex.: meusite.com.br)" "" validate_domain
+        ask_input NEW_DOMAIN "Domínio (ex.: meusite.com.br)" "" validate_domain || return 1
         check_domain_dns "$NEW_DOMAIN" || confirm_yes_no "Continuar mesmo com o aviso de DNS acima?" "S" || return 1
     else
         NEW_ACCESS_MODE="ip"
@@ -67,30 +67,30 @@ _add_ask_basic_info() {
             ips_menu+=("Outro (digitar manualmente)")
             select_from_menu chosen "IPs detectados nesta VPS/VM" "${ips_menu[@]}" || return 1
             if [[ "$chosen" == "Outro (digitar manualmente)" ]]; then
-                ask_input NEW_DOMAIN "Informe o IP (ex.: 203.0.113.10)" "" validate_ip_address
+                ask_input NEW_DOMAIN "Informe o IP (ex.: 203.0.113.10)" "" validate_ip_address || return 1
             else
                 NEW_DOMAIN="$chosen"
             fi
         else
             print_warn "Não consegui detectar IPs automaticamente nesta máquina."
-            ask_input NEW_DOMAIN "Informe o IP público desta VPS/VM (ex.: 203.0.113.10)" "" validate_ip_address
+            ask_input NEW_DOMAIN "Informe o IP público desta VPS/VM (ex.: 203.0.113.10)" "" validate_ip_address || return 1
         fi
         print_info "SSL Let's Encrypt não é possível para IP puro — as opções abaixo serão autoassinado ou sem SSL."
     fi
 
     local suggested_name
     suggested_name="$(_add_suggest_project_name "$NEW_DOMAIN")"
-    ask_input NEW_NAME "Nome do projeto" "$suggested_name" validate_project_name
+    ask_input NEW_NAME "Nome do projeto" "$suggested_name" validate_project_name || return 1
 
     if confirm_yes_no "Utilizar Git para o código-fonte?" "S"; then
         NEW_USE_GIT="yes"
-        ask_input NEW_REPO_URL "URL do repositório Git"
-        ask_input NEW_BRANCH "Branch" "main"
+        ask_input NEW_REPO_URL "URL do repositório Git" || return 1
+        ask_input NEW_BRANCH "Branch" "main" || return 1
         print_step "Verificando acesso ao repositório..."
-        if git ls-remote --exit-code -h "$NEW_REPO_URL" >/dev/null 2>&1; then
+        if timeout 15 git ls-remote --exit-code -h "$NEW_REPO_URL" >/dev/null 2>&1; then
             print_ok "Repositório acessível."
         else
-            print_warn "Não foi possível confirmar acesso ao repositório agora (pode ser privado ou exigir credenciais)."
+            print_warn "Não foi possível confirmar acesso ao repositório agora (pode ser privado, exigir credenciais, ou a checagem expirou em 15s)."
             confirm_yes_no "Continuar mesmo assim?" "S" || return 1
         fi
     else
@@ -101,7 +101,7 @@ _add_ask_basic_info() {
 
     local suggested_port
     suggested_port="$(suggest_free_port)"
-    ask_input NEW_PORT "Porta interna do Gunicorn" "$suggested_port" validate_port
+    ask_input NEW_PORT "Porta interna do Gunicorn" "$suggested_port" validate_port || return 1
 
     if [[ "$NEW_ACCESS_MODE" == "ip" ]]; then
         select_from_menu NEW_SSL_MODE "Modo de SSL" "Autoassinado" "Sem SSL" || return 1
@@ -111,7 +111,7 @@ _add_ask_basic_info() {
     case "$NEW_SSL_MODE" in
         "Let's Encrypt")
             NEW_SSL_MODE="letsencrypt"
-            ask_input NEW_SSL_EMAIL "E-mail para o Let's Encrypt (Enter para pular)" " "
+            ask_input NEW_SSL_EMAIL "E-mail para o Let's Encrypt (Enter para pular)" " " || return 1
             NEW_SSL_EMAIL="${NEW_SSL_EMAIL// /}"
             print_info "Lembrete: o DNS de '${NEW_DOMAIN}' precisa apontar para este servidor para a emissão funcionar (já checamos isso acima)."
             ;;
@@ -144,7 +144,7 @@ _add_resolve_db_name() {
     while pg_database_exists "$NEW_DB_NAME" || pg_role_exists "$NEW_DB_USER"; do
         print_warn "Já existe um banco/usuário Postgres chamado '${NEW_DB_NAME}'/'${NEW_DB_USER}'."
         if confirm_yes_no "Deseja informar outro nome de banco?" "S"; then
-            ask_input NEW_DB_NAME "Nome do banco de dados"
+            ask_input NEW_DB_NAME "Nome do banco de dados" || return 1
             NEW_DB_NAME="$(sanitize_pg_identifier "$NEW_DB_NAME")"
             NEW_DB_USER="usr_${NEW_DB_NAME#db_}"
         else
@@ -302,7 +302,7 @@ _add_resolve_gunicorn_entrypoint() {
         return 0
     fi
     local entry
-    ask_input entry "Não detectei o ponto de entrada do Gunicorn. Informe módulo:variável (ex.: wsgi:app)"
+    ask_input entry "Não detectei o ponto de entrada do Gunicorn. Informe módulo:variável (ex.: wsgi:app)" || return 1
     echo "$entry"
 }
 
@@ -418,7 +418,8 @@ add_project() {
 
     local entrypoint gunicorn_conf app_dir
     app_dir="$(project_app_dir "$name")"
-    entrypoint="$(_add_resolve_gunicorn_entrypoint "$app_dir")"
+    entrypoint="$(_add_resolve_gunicorn_entrypoint "$app_dir")" \
+        || { _add_abort "$name" "operação cancelada ao informar o ponto de entrada do Gunicorn"; return 1; }
     project_conf_set "$name" "GUNICORN_ENTRYPOINT" "$entrypoint"
 
     if [[ -f "${app_dir}/gunicorn.conf.py" ]]; then

@@ -30,15 +30,24 @@ generate_nginx_vhost() {
     export PROJECT_NAME="$name" SERVER_NAMES="$server_names" PORT="$port" APP_DIR="$app_dir" LOG_DIR="$log_dir"
     export SSL_CERT="$ssl_cert" SSL_KEY="$ssl_key"
 
+    # Só inclui "listen [::]..." se este host realmente suportar IPv6 —
+    # caso contrário o `nginx -t` falha (veja ipv6_available em validation.sh)
+    # e a criação do projeto inteiro travaria por causa disso.
+    if ipv6_available; then
+        export IPV6_LISTEN_80="listen [::]:80;" IPV6_LISTEN_443="listen [::]:443 ssl;"
+    else
+        export IPV6_LISTEN_80="" IPV6_LISTEN_443=""
+    fi
+
     # shellcheck disable=SC2016  # aspas simples são propositais: lista de nomes p/ envsubst restrito
     case "$ssl_mode" in
         selfsigned)
             render_template "${SM_ROOT_DIR}/templates/nginx.vhost.selfsigned.conf.tpl" "$dest" \
-                '$PROJECT_NAME $SERVER_NAMES $PORT $APP_DIR $LOG_DIR $SSL_CERT $SSL_KEY'
+                '$PROJECT_NAME $SERVER_NAMES $PORT $APP_DIR $LOG_DIR $SSL_CERT $SSL_KEY $IPV6_LISTEN_80 $IPV6_LISTEN_443'
             ;;
         *)
             render_template "${SM_ROOT_DIR}/templates/nginx.vhost.http.conf.tpl" "$dest" \
-                '$PROJECT_NAME $SERVER_NAMES $PORT $APP_DIR $LOG_DIR'
+                '$PROJECT_NAME $SERVER_NAMES $PORT $APP_DIR $LOG_DIR $IPV6_LISTEN_80'
             ;;
     esac
 }

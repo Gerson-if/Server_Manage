@@ -40,7 +40,7 @@ instalada, se o servidor já foi configurado e quantos projetos existem):
 ╔═════════════════════════════════════════╗
 ║             SERVER MANAGER              ║
 ╚═════════════════════════════════════════╝
-v1.1.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
+v1.2.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
 
 ┃ SERVIDOR
    1 - Configurar Servidor
@@ -57,11 +57,22 @@ v1.1.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
    7 - Backup de Projeto
    8 - Restaurar Backup
    9 - Renovar SSL
+  11 - Logs e Diagnóstico
 
    0 - Sair
 ```
 
 (Em terminais sem suporte a UTF-8 o menu cai automaticamente para bordas em ASCII.)
+
+### Cancelar/voltar a qualquer momento
+
+Nenhuma pergunta do menu prende você: em qualquer prompt de texto digite
+**0** para cancelar (mesma tecla usada em "0) Cancelar" nos menus de
+seleção). Isso interrompe só aquele assistente (ex.: "Adicionar Projeto") e
+volta para o menu principal — nunca é preciso fechar o terminal/script no
+meio de uma configuração. Se algo já tiver sido criado em disco até o
+momento do cancelamento (usuário Linux, banco de dados, diretórios...), o
+próprio script desfaz automaticamente antes de voltar ao menu.
 
 Rode a opção **1** primeiro (uma única vez por servidor). Depois disso, use a
 opção **2** para cada novo projeto. As perguntas feitas são só o essencial e
@@ -185,6 +196,24 @@ do server-manager).
 - Depois de baixar uma atualização, o script roda uma checagem de sintaxe
   antes de confirmar — se algo vier quebrado do repositório, a atualização é
   revertida automaticamente e nada é aplicado.
+
+## Logs e diagnóstico
+
+A opção **11 - Logs e Diagnóstico** ajuda a investigar problemas sem
+precisar decorar caminhos de arquivo:
+
+- **Log geral do server-manager**: últimas ações registradas por qualquer
+  operação do menu (`/var/log/server-manager/server-manager.log`).
+- **Só avisos/erros**: o mesmo log, filtrado para mostrar só o que precisa
+  de atenção.
+- **Logs de um projeto**: acesso rápido ao Gunicorn (erro/acesso), Nginx
+  (erro/acesso) e ao `journalctl` do serviço systemd de um projeto
+  específico.
+- **Gerar pacote de diagnóstico (.tar.gz)**: empacota logs recentes,
+  metadados dos projetos (`.project.conf`) e informações do sistema
+  (versões, disco, memória, `nginx -t`) num único arquivo, pronto para
+  compartilhar ao pedir ajuda. **O arquivo `.env` de cada projeto nunca é
+  incluído** — é lá que ficam `DATABASE_URL` (com senha) e `SECRET_KEY`.
 
 ## Segurança e confiabilidade
 

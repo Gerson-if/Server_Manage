@@ -5,7 +5,7 @@
 
 server {
     listen 80;
-    listen [::]:80;
+    ${IPV6_LISTEN_80}
     server_name ${SERVER_NAMES};
 
     access_log ${LOG_DIR}/nginx-access.log;

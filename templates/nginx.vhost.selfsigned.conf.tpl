@@ -4,14 +4,14 @@
 
 server {
     listen 80;
-    listen [::]:80;
+    ${IPV6_LISTEN_80}
     server_name ${SERVER_NAMES};
     return 301 https://$host$request_uri;
 }
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
+    ${IPV6_LISTEN_443}
     server_name ${SERVER_NAMES};
 
     ssl_certificate     ${SSL_CERT};

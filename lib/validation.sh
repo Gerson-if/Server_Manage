@@ -154,6 +154,16 @@ suggest_free_port() {
     echo "$port"
 }
 
+# ipv6_available: /proc/net/if_inet6 só existe se o kernel/namespace de rede
+# tiver IPv6 habilitado. Muitas VPS baratas, containers (LXC/Docker) e redes
+# internas rodam SEM IPv6 — nesse caso, gerar vhosts do Nginx com
+# "listen [::]:80" faz o `nginx -t` falhar e quebra a criação de QUALQUER
+# projeto. Detectamos isso uma vez e omitimos a linha IPv6 quando não houver
+# suporte.
+ipv6_available() {
+    [[ -f /proc/net/if_inet6 ]]
+}
+
 # --- Recursos do host --------------------------------------------------------
 # check_disk_space <caminho> <mínimo-em-MB>
 check_disk_space() {

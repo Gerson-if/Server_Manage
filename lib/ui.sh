@@ -118,49 +118,74 @@ _handle_input_eof() {
 # validator_fn deve ser o nome de uma função que recebe o valor como $1 e
 # retorna 0 se válido, 1 se inválido (imprimindo o motivo por conta própria).
 #
+# Convenção de cancelamento: digitar "0" em QUALQUER prompt (mesma tecla que
+# "0) Cancelar" nos menus de seleção) cancela a operação atual e devolve o
+# controle para quem chamou — que deve tratar o retorno 1 encerrando aquele
+# fluxo e voltando ao menu principal, SEM precisar fechar o script. Isso é o
+# que permite "voltar"/desistir no meio de um assistente de várias perguntas.
+#
 # Nota sobre EOF: se o stdin fechar no meio de qualquer prompt (Ctrl+D, pipe
 # encerrado etc.), todo `read` aqui passa a falhar imediatamente e sem
 # bloquear — sem tratamento isso viraria um loop infinito imprimindo "campo
 # em branco"/"opção inválida". Por isso cada `while true` abaixo verifica o
 # retorno do `read` e chama `_handle_input_eof` (definida mais abaixo), que
 # encerra o programa de forma limpa.
+#
+# IMPORTANTE sobre nomes de variáveis internas: como estas funções recebem o
+# NOME da variável de destino (__var) e usam `printf -v`/dynamic scoping para
+# preenchê-la na função que chamou, qualquer variável local declarada AQUI
+# DENTRO com um nome comum (ex.: "value", "choice") pode colidir e "roubar" a
+# atribuição se o chamador escolher o mesmo nome para a variável de destino
+# (ex.: `ask_input choice ...` ou `select_from_menu value ...`). Por isso
+# usamos nomes prefixados (__ai_value, __sfm_choice, ...) que nenhum
+# chamador jamais escolheria — bug real encontrado e corrigido nesta versão.
 ask_input() {
     local __var="$1" prompt="$2" default="${3:-}" validator="${4:-}"
-    local value
+    local __ai_value
     while true; do
         if [[ -n "$default" ]]; then
-            read -r -p "${C_BOLD}${prompt}${C_RESET} [${default}]: " value || _handle_input_eof
-            value="${value:-$default}"
+            read -r -p "${C_BOLD}${prompt}${C_RESET} [${default}] ${C_DIM}(0 cancela)${C_RESET}: " __ai_value || _handle_input_eof
+            __ai_value="${__ai_value:-$default}"
         else
-            read -r -p "${C_BOLD}${prompt}${C_RESET}: " value || _handle_input_eof
+            read -r -p "${C_BOLD}${prompt}${C_RESET} ${C_DIM}(0 cancela)${C_RESET}: " __ai_value || _handle_input_eof
         fi
 
-        if [[ -z "$value" ]]; then
-            print_warn "Este campo não pode ficar em branco."
+        if [[ "$__ai_value" == "0" ]]; then
+            print_warn "Operação cancelada — voltando ao menu."
+            return 1
+        fi
+
+        if [[ -z "$__ai_value" ]]; then
+            print_warn "Este campo não pode ficar em branco (ou digite 0 para cancelar)."
             continue
         fi
 
         if [[ -n "$validator" ]]; then
-            if "$validator" "$value"; then
-                printf -v "$__var" '%s' "$value"
+            if "$validator" "$__ai_value"; then
+                printf -v "$__var" '%s' "$__ai_value"
                 return 0
             fi
             # o validador já imprimiu o motivo da falha
             continue
         fi
 
-        printf -v "$__var" '%s' "$value"
+        printf -v "$__var" '%s' "$__ai_value"
         return 0
     done
 }
 
 # ask_secret: como ask_input, mas não ecoa o que é digitado (senhas).
+# Também aceita "0" para cancelar, pela mesma convenção.
 ask_secret() {
     local __var="$1" prompt="$2"
-    local value
-    read -r -s -p "${C_BOLD}${prompt}${C_RESET}: " value || _handle_input_eof
+    local __as_value
+    read -r -s -p "${C_BOLD}${prompt}${C_RESET} (0 cancela): " __as_value || _handle_input_eof
     echo
-    printf -v "$__var" '%s' "$value"
+    if [[ "$__as_value" == "0" ]]; then
+        print_warn "Operação cancelada — voltando ao menu."
+        return 1
+    fi
+    printf -v "$__var" '%s' "$__as_value"
 }
 
 # confirm_yes_no "<pergunta>" [default: S|N]
@@ -193,26 +218,26 @@ confirm_destructive() {
 # select_from_menu <variável-destino> "<título>" opção1 opção2 ...
 # retorna 1 se o usuário cancelar (0 ou vazio).
 select_from_menu() {
-    local __var="$1" title="$2"
+    local __var="$1" __sfm_title="$2"
     shift 2
-    local opts=("$@")
-    if [[ ${#opts[@]} -eq 0 ]]; then
+    local __sfm_opts=("$@")
+    if [[ ${#__sfm_opts[@]} -eq 0 ]]; then
         print_warn "Nenhuma opção disponível."
         return 1
     fi
-    echo "${C_BOLD}${title}${C_RESET}"
-    local i
-    for i in "${!opts[@]}"; do
-        printf '  %d) %s\n' "$((i+1))" "${opts[$i]}"
+    echo "${C_BOLD}${__sfm_title}${C_RESET}"
+    local __sfm_i
+    for __sfm_i in "${!__sfm_opts[@]}"; do
+        printf '  %d) %s\n' "$((__sfm_i+1))" "${__sfm_opts[$__sfm_i]}"
     done
     printf '  0) Cancelar\n'
-    local choice
+    local __sfm_choice
     while true; do
-        read -r -p "Escolha uma opção: " choice || _handle_input_eof
-        if [[ "$choice" == "0" ]]; then
+        read -r -p "Escolha uma opção: " __sfm_choice || _handle_input_eof
+        if [[ "$__sfm_choice" == "0" ]]; then
             return 1
-        elif [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#opts[@]} )); then
-            printf -v "$__var" '%s' "${opts[$((choice-1))]}"
+        elif [[ "$__sfm_choice" =~ ^[0-9]+$ ]] && (( __sfm_choice >= 1 && __sfm_choice <= ${#__sfm_opts[@]} )); then
+            printf -v "$__var" '%s' "${__sfm_opts[$((__sfm_choice-1))]}"
             return 0
         fi
         print_warn "Opção inválida."

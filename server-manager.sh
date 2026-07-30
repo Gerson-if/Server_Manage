@@ -36,7 +36,7 @@ export SM_REPO_BRANCH="${SM_REPO_BRANCH:-main}"
 # ordem lógica de dependência crescente para facilitar leitura.
 for _mod in ui logging system validation project_conf postgres nginx ssl \
             setup project_add project_update project_remove project_restart \
-            project_status backup restore selfupdate; do
+            project_status backup restore selfupdate logs; do
     # shellcheck source=/dev/null
     source "${SM_ROOT_DIR}/lib/${_mod}.sh"
 done
@@ -80,6 +80,7 @@ main_menu() {
         print_menu_item "7" "Backup de Projeto"
         print_menu_item "8" "Restaurar Backup"
         print_menu_item "9" "Renovar SSL"
+        print_menu_item "11" "Logs e Diagnóstico"
         echo
         print_menu_item "0" "Sair"
         echo
@@ -101,6 +102,7 @@ main_menu() {
             8)  restore_backup ;;
             9)  renew_ssl ;;
             10) update_script ;;
+            11) view_logs ;;
             0)  print_ok "Até logo."; break ;;
             *)  print_warn "Opção inválida." ;;
         esac

@@ -76,7 +76,7 @@ backup_project() {
     select_from_menu name "Escolha o projeto para backup" "${projects[@]}" || return 0
 
     local keep
-    ask_input keep "Quantos backups antigos manter por categoria" "$SM_BACKUP_KEEP_DEFAULT" _validate_keep_count
+    ask_input keep "Quantos backups antigos manter por categoria" "$SM_BACKUP_KEEP_DEFAULT" _validate_keep_count || return 0
 
     backup_project_by_name "$name" "manual" "$keep"
 
