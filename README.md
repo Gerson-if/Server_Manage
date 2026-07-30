@@ -45,7 +45,7 @@ ações de fato:
 ╔═════════════════════════════════════════╗
 ║             SERVER MANAGER              ║
 ╚═════════════════════════════════════════╝
-v1.3.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
+v1.4.0  •  servidor configurado  •  2 projeto(s) hospedado(s)
 
 Menu principal
   1) Servidor
@@ -74,6 +74,17 @@ aquele assistente (ex.: "Adicionar Projeto") — nunca é preciso fechar o
 terminal/script no meio de uma configuração. Se algo já tiver sido criado em
 disco até o momento do cancelamento (usuário Linux, banco de dados,
 diretórios...), o próprio script desfaz automaticamente antes de voltar.
+
+Todo assistente com várias perguntas (Configurar Servidor, Adicionar/
+Atualizar/Remover Projeto, Backup, Restaurar) começa com um lembrete rápido
+de como interagir, e cada pergunta aparece sempre na sua própria linha,
+separada da linha onde você digita a resposta — para nunca ficar em dúvida
+sobre o que fazer a seguir:
+
+```
+Nome do projeto [padrão: digitalpromo]
+Digite e pressione Enter (0 cancela):
+```
 
 (Em terminais sem suporte a UTF-8 o menu cai automaticamente para bordas em ASCII.)
 

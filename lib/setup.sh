@@ -69,6 +69,7 @@ _setup_create_directories() {
 
 setup_server() {
     print_header "CONFIGURAR SERVIDOR"
+    print_wizard_intro
 
     if is_server_configured; then
         print_info "O servidor já foi configurado anteriormente ($(grep configured_at "$SM_SETUP_MARKER" 2>/dev/null | cut -d= -f2))."

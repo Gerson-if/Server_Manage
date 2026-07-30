@@ -67,6 +67,7 @@ remove_project_resources() {
 
 remove_project() {
     print_header "REMOVER PROJETO"
+    print_wizard_intro
 
     local projects
     mapfile -t projects < <(list_projects)

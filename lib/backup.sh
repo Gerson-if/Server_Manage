@@ -64,6 +64,7 @@ backup_project_by_name() {
 
 backup_project() {
     print_header "BACKUP DE PROJETO"
+    print_wizard_intro
 
     local projects
     mapfile -t projects < <(list_projects)

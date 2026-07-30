@@ -52,6 +52,15 @@ _repeat_char() {
     echo "${out// /$char}"
 }
 
+# print_wizard_intro: linha curta mostrada uma vez no topo de assistentes com
+# várias perguntas (Adicionar/Atualizar/Remover Projeto, Configurar
+# Servidor), explicando o modelo de interação de uma vez só — em vez de
+# esperar que o admin descubra sozinho o que fazer em cada pergunta.
+print_wizard_intro() {
+    print_dim "Responda cada pergunta abaixo e pressione Enter. Digite 0 e Enter a qualquer momento para cancelar e voltar ao menu."
+    echo
+}
+
 # --- Mensagens padronizadas -------------------------------------------------
 # print_header "<título>": desenha uma caixa centralizada. A largura se
 # ajusta ao título (com um mínimo de 41 colunas) para não quebrar em nomes
@@ -139,16 +148,27 @@ _handle_input_eof() {
 # (ex.: `ask_input choice ...` ou `select_from_menu value ...`). Por isso
 # usamos nomes prefixados (__ai_value, __sfm_choice, ...) que nenhum
 # chamador jamais escolheria — bug real encontrado e corrigido nesta versão.
+#
+# Padrão de exibição: a PERGUNTA sempre vai numa linha própria (via `echo`,
+# antes do `read`), e o `read -p` em si usa uma frase curta e sempre igual
+# ("Digite e pressione Enter..."). Isso é proposital — se a pergunta e a
+# resposta digitada ficarem na MESMA linha (como um `read -p "Nome do
+# projeto: "` faria), terminais/clientes SSH que quebram linha de forma
+# diferente (comum em apps de celular) podem deixar a pergunta invisível,
+# fazendo a tela parecer "esperando algo sem dizer o quê". Com a pergunta
+# numa linha separada, ela fica sempre visível, não importa como o typed
+# input aparece depois.
 ask_input() {
     local __var="$1" prompt="$2" default="${3:-}" validator="${4:-}"
     local __ai_value
     while true; do
         if [[ -n "$default" ]]; then
-            read -r -p "${C_BOLD}${prompt}${C_RESET} [${default}] ${C_DIM}(0 cancela)${C_RESET}: " __ai_value || _handle_input_eof
-            __ai_value="${__ai_value:-$default}"
+            echo "${C_BOLD}${prompt}${C_RESET} ${C_DIM}[padrão: ${default}]${C_RESET}"
         else
-            read -r -p "${C_BOLD}${prompt}${C_RESET} ${C_DIM}(0 cancela)${C_RESET}: " __ai_value || _handle_input_eof
+            echo "${C_BOLD}${prompt}${C_RESET}"
         fi
+        read -r -p "${C_DIM}Digite e pressione Enter (0 cancela): ${C_RESET}" __ai_value || _handle_input_eof
+        [[ -z "$__ai_value" && -n "$default" ]] && __ai_value="$default"
 
         if [[ "$__ai_value" == "0" ]]; then
             print_warn "Operação cancelada — voltando ao menu."
@@ -179,7 +199,8 @@ ask_input() {
 ask_secret() {
     local __var="$1" prompt="$2"
     local __as_value
-    read -r -s -p "${C_BOLD}${prompt}${C_RESET} (0 cancela): " __as_value || _handle_input_eof
+    echo "${C_BOLD}${prompt}${C_RESET}"
+    read -r -s -p "${C_DIM}Digite e pressione Enter (0 cancela): ${C_RESET}" __as_value || _handle_input_eof
     echo
     if [[ "$__as_value" == "0" ]]; then
         print_warn "Operação cancelada — voltando ao menu."
@@ -197,7 +218,8 @@ confirm_yes_no() {
     else
         hint="s/N"
     fi
-    read -r -p "${C_BOLD}${prompt}${C_RESET} [${hint}]: " answer || _handle_input_eof
+    echo "${C_BOLD}${prompt}${C_RESET}"
+    read -r -p "${C_DIM}Digite ${hint} e pressione Enter: ${C_RESET}" answer || _handle_input_eof
     answer="${answer:-$default}"
     case "$answer" in
         [Ss]|[Ss][Ii][Mm]|[Yy]|[Yy][Ee][Ss]) return 0 ;;
@@ -210,7 +232,8 @@ confirm_yes_no() {
 confirm_destructive() {
     local expected="$1" prompt="$2" typed
     print_warn "Esta ação é destrutiva e não pode ser desfeita."
-    read -r -p "${C_BOLD}${prompt} (digite \"${expected}\" para confirmar)${C_RESET}: " typed || _handle_input_eof
+    echo "${C_BOLD}${prompt}${C_RESET}"
+    read -r -p "${C_DIM}Digite \"${expected}\" e pressione Enter para confirmar: ${C_RESET}" typed || _handle_input_eof
     [[ "$typed" == "$expected" ]]
 }
 
@@ -233,7 +256,7 @@ select_from_menu() {
     printf '  0) Cancelar\n'
     local __sfm_choice
     while true; do
-        read -r -p "Escolha uma opção: " __sfm_choice || _handle_input_eof
+        read -r -p "${C_DIM}Digite o número e pressione Enter: ${C_RESET}" __sfm_choice || _handle_input_eof
         if [[ "$__sfm_choice" == "0" ]]; then
             return 1
         elif [[ "$__sfm_choice" =~ ^[0-9]+$ ]] && (( __sfm_choice >= 1 && __sfm_choice <= ${#__sfm_opts[@]} )); then

@@ -26,6 +26,7 @@ list_backup_points() {
 
 restore_backup() {
     print_header "RESTAURAR BACKUP"
+    print_wizard_intro
 
     local projects
     mapfile -t projects < <(list_projects)

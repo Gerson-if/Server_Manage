@@ -60,6 +60,7 @@ _update_healthcheck() {
 
 update_project() {
     print_header "ATUALIZAR PROJETO"
+    print_wizard_intro
 
     local projects
     mapfile -t projects < <(list_projects)

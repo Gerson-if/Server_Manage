@@ -402,9 +402,11 @@ add_project() {
     print_header "ADICIONAR PROJETO"
 
     if ! is_server_configured; then
-        print_err "Rode a opção 1 (Configurar Servidor) antes de adicionar projetos."
+        print_err "Rode Servidor → Configurar Servidor antes de adicionar projetos."
         return 1
     fi
+
+    print_wizard_intro
 
     _add_ask_basic_info || { print_warn "Criação cancelada."; return 1; }
     _add_resolve_db_name || { print_warn "Criação cancelada."; return 1; }
